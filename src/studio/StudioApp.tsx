@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, CheckCircle2, Eye, Layers, LayoutTemplate, Palette, X } from 'lucide-react';
 import type { AiSuggestion } from '../ai/aiTypes';
 import { runLocalAudit } from '../ai/localAuditor';
@@ -23,6 +23,7 @@ import type {
 import {
   clearOrdersOnServer,
   fetchProjectsFromServer,
+  patchProjectOnServer,
   saveProjectsToServer,
   type AuthStatusResponse,
   type StorageMode,
@@ -44,23 +45,41 @@ import {
   loadOrders,
   saveStoredSpec,
 } from '../utils/storage';
-import { AiAssistantPanel } from './AiAssistantPanel';
-import { AnalyticsDrawer } from './AnalyticsDrawer';
 import { CanvasStage, type CanvasStageHandle } from './CanvasStage';
 import { DesignPanel } from './DesignPanel';
+import { DesktopAppModal } from './DesktopAppModal';
 import { SectionInspector } from './inspector/SectionInspector';
-import { DigitalMenuEditor } from './menu/DigitalMenuEditor';
-import { OrdersDrawer } from './OrdersDrawer';
-import { ProjectsDrawer } from './ProjectsDrawer';
 import { PublishModal } from './PublishModal';
 import { SecurityModal } from './SecurityModal';
-import { SeoPanel } from './SeoPanel';
-import { SpecModal } from './SpecModal';
 import { StructurePanel } from './StructurePanel';
 import { TemplatesSpecPanel } from './TemplatesSpecPanel';
 import { TopBar } from './TopBar';
-import { VersionHistoryDrawer } from './VersionHistoryDrawer';
 import './studio.css';
+
+const AiAssistantPanel = lazy(() =>
+  import('./AiAssistantPanel').then((m) => ({ default: m.AiAssistantPanel }))
+);
+const AnalyticsDrawer = lazy(() =>
+  import('./AnalyticsDrawer').then((m) => ({ default: m.AnalyticsDrawer }))
+);
+const DigitalMenuEditor = lazy(() =>
+  import('./menu/DigitalMenuEditor').then((m) => ({ default: m.DigitalMenuEditor }))
+);
+const OrdersDrawer = lazy(() =>
+  import('./OrdersDrawer').then((m) => ({ default: m.OrdersDrawer }))
+);
+const ProjectsDrawer = lazy(() =>
+  import('./ProjectsDrawer').then((m) => ({ default: m.ProjectsDrawer }))
+);
+const SeoPanel = lazy(() =>
+  import('./SeoPanel').then((m) => ({ default: m.SeoPanel }))
+);
+const SpecModal = lazy(() =>
+  import('./SpecModal').then((m) => ({ default: m.SpecModal }))
+);
+const VersionHistoryDrawer = lazy(() =>
+  import('./VersionHistoryDrawer').then((m) => ({ default: m.VersionHistoryDrawer }))
+);
 
 type LeftTab = 'structure' | 'design' | 'templates';
 
@@ -142,6 +161,8 @@ export function StudioApp({ authStatus, onLoggedOut }: StudioAppProps) {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [seoOpen, setSeoOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [desktopModalOpen, setDesktopModalOpen] = useState(false);
+  const [aiInitialTab, setAiInitialTab] = useState<'builder' | 'optimize' | 'copywriter' | 'autofill' | 'memory' | undefined>(undefined);
 
   const [orders, setOrders] = useState<CustomerOrder[]>(() => loadOrders());
   const [leads, setLeads] = useState<ContactLead[]>(() => loadLeads());
@@ -263,7 +284,11 @@ export function StudioApp({ authStatus, onLoggedOut }: StudioAppProps) {
 
     syncTimerRef.current = window.setTimeout(() => {
       syncTimerRef.current = null;
-      void saveProjectsToServer(nextProjects, targetActiveId).then((res) => {
+      const updatedActive = nextProjects.find((p) => p.id === targetActiveId);
+      const syncPromise = updatedActive
+        ? patchProjectOnServer(updatedActive, targetActiveId)
+        : saveProjectsToServer(nextProjects, targetActiveId);
+      void syncPromise.then((res) => {
         if (seq !== syncSeqRef.current) return;
         if (res.unauthorized) {
           onLoggedOut?.();
@@ -354,7 +379,10 @@ export function StudioApp({ authStatus, onLoggedOut }: StudioAppProps) {
     applyProjectsState(latestProjects, activeProjectId);
     saveStoredSpec(spec);
     setSyncStatus('saving');
-    const res = await saveProjectsToServer(latestProjects, activeProjectId);
+    const updatedActive = latestProjects.find((p) => p.id === activeProjectId);
+    const res = updatedActive
+      ? await patchProjectOnServer(updatedActive, activeProjectId)
+      : await saveProjectsToServer(latestProjects, activeProjectId);
     if (seq !== syncSeqRef.current) return res.ok;
     if (res.unauthorized) {
       onLoggedOut?.();
@@ -770,6 +798,7 @@ export function StudioApp({ authStatus, onLoggedOut }: StudioAppProps) {
         }}
         onOpenSpecModal={() => setSpecModalOpen(true)}
         onOpenSecurity={() => setSecurityOpen(true)}
+        onOpenDesktopModal={() => setDesktopModalOpen(true)}
         onOpenLivePreview={async () => {
           await flushSyncNow();
           window.open(
@@ -950,29 +979,33 @@ export function StudioApp({ authStatus, onLoggedOut }: StudioAppProps) {
 
         {rightPanelOpen &&
           (aiPanelOpen ? (
-            <AiAssistantPanel
-              spec={spec}
-              projectId={activeProject.id}
-              projectSlug={activeProject.slug}
-              isPreviewing={Boolean(previewState)}
-              previewLabel={previewState?.label}
-              onStartPreview={(previewSpec, label, highlightSectionId) => {
-                setPreviewState({ spec: previewSpec, label, highlightSectionId });
-                if (highlightSectionId) focusCanvasTarget(highlightSectionId);
-              }}
-              onStopPreview={() => setPreviewState(null)}
-              onApplySpec={(nextSpec, msg) => {
-                commitSpec(nextSpec);
-                setAiSuggestions(runLocalAudit(nextSpec));
-                showToast(msg);
-              }}
-              onClose={() => {
-                setPreviewState(null);
-                setAiPanelOpen(false);
-              }}
-              suggestions={aiSuggestions}
-              onSetSuggestions={setAiSuggestions}
-            />
+            <Suspense fallback={<aside className="st-inspector" style={{ padding: 20, color: '#64748b' }}>Đang mở Trợ lý AI...</aside>}>
+              <AiAssistantPanel
+                spec={spec}
+                projectId={activeProject.id}
+                projectSlug={activeProject.slug}
+                initialBrief={activeProject.clientBrief || activeProject.notes}
+                initialTab={aiInitialTab}
+                isPreviewing={Boolean(previewState)}
+                previewLabel={previewState?.label}
+                onStartPreview={(previewSpec, label, highlightSectionId) => {
+                  setPreviewState({ spec: previewSpec, label, highlightSectionId });
+                  if (highlightSectionId) focusCanvasTarget(highlightSectionId);
+                }}
+                onStopPreview={() => setPreviewState(null)}
+                onApplySpec={(nextSpec, msg) => {
+                  commitSpec(nextSpec);
+                  setAiSuggestions(runLocalAudit(nextSpec));
+                  showToast(msg);
+                }}
+                onClose={() => {
+                  setPreviewState(null);
+                  setAiPanelOpen(false);
+                }}
+                suggestions={aiSuggestions}
+                onSetSuggestions={setAiSuggestions}
+              />
+            </Suspense>
           ) : (
             <SectionInspector
               section={selectedSection}
@@ -985,81 +1018,119 @@ export function StudioApp({ authStatus, onLoggedOut }: StudioAppProps) {
           ))}
       </div>
 
-      <SpecModal
-        open={specModalOpen}
-        spec={spec}
-        onClose={() => setSpecModalOpen(false)}
-        onApplySpec={(next) => {
-          commitSpec(next);
-          setAiSuggestions(runLocalAudit(next));
-          showToast('Đã cập nhật trang theo Spec JSON mới.');
-        }}
-      />
+      {specModalOpen && (
+        <Suspense fallback={null}>
+          <SpecModal
+            open={specModalOpen}
+            spec={spec}
+            onClose={() => setSpecModalOpen(false)}
+            onApplySpec={(next) => {
+              commitSpec(next);
+              setAiSuggestions(runLocalAudit(next));
+              showToast('Đã cập nhật trang theo Spec JSON mới.');
+            }}
+          />
+        </Suspense>
+      )}
 
-      <OrdersDrawer
-        open={ordersOpen}
-        orders={orders}
-        leads={leads}
-        onClose={() => setOrdersOpen(false)}
-        onClearAll={() => {
-          clearOrders();
-          clearLeads();
-          void clearOrdersOnServer();
-          setOrders([]);
-          setLeads([]);
-          showToast('Đã xóa toàn bộ danh sách đơn & liên hệ.');
-        }}
-      />
+      {ordersOpen && (
+        <Suspense fallback={null}>
+          <OrdersDrawer
+            open={ordersOpen}
+            orders={orders}
+            leads={leads}
+            activeProjectSlug={activeProject.slug}
+            onClose={() => setOrdersOpen(false)}
+            onOrdersUpdated={(nextOrders, nextLeads) => {
+              setOrders(nextOrders);
+              setLeads(nextLeads);
+            }}
+            onClearAll={() => {
+              clearOrders();
+              clearLeads();
+              void clearOrdersOnServer();
+              setOrders([]);
+              setLeads([]);
+              showToast('Đã xóa toàn bộ danh sách đơn & liên hệ.');
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ProjectsDrawer
-        open={projectsOpen}
-        projects={projectsState.projects}
-        activeProjectId={activeProject.id}
-        onClose={() => setProjectsOpen(false)}
-        onSelectProject={(id) => {
-          const found = projectsState.projects.find((p) => p.id === id);
-          if (found) switchActiveProject(found);
-        }}
-        onCreateProject={(params) => {
-          const created = createClientProject(projectsRef.current.projects, params);
-          const next = [created, ...projectsRef.current.projects];
-          applyProjectsState(next, created.id);
-          flushProjectsToServer(next, created.id);
-          setHistory({ past: [], present: created.spec, future: [] });
-          setActiveFocus(null);
-          setAiSuggestions(runLocalAudit(created.spec));
-          setLastPublishedUrl(undefined);
-          setProjectsOpen(false);
-          showToast(`Đã tạo dự án mới cho "${created.clientName}".`);
-        }}
-        onDuplicateProject={(source) => {
-          const copy = duplicateClientProject(projectsRef.current.projects, source);
-          const next = [copy, ...projectsRef.current.projects];
-          applyProjectsState(next, projectsRef.current.activeProjectId);
-          flushProjectsToServer(next, projectsRef.current.activeProjectId);
-          showToast(`Đã tạo phiên bản sao: ${copy.projectName}`);
-        }}
-        onDeleteProject={(id) => {
-          if (projectsRef.current.projects.length <= 1) return;
-          const remaining = projectsRef.current.projects.filter((p) => p.id !== id);
-          const nextActive = id === activeProject.id ? remaining[0] : activeProject;
-          applyProjectsState(remaining, nextActive.id);
-          flushProjectsToServer(remaining, nextActive.id);
-          if (id === activeProject.id) {
-            setActiveFocus(null);
-            setHistory({ past: [], present: nextActive.spec, future: [] });
-            setAiSuggestions(runLocalAudit(nextActive.spec));
-          }
-          showToast('Đã xóa dự án.');
-        }}
-        onUpdateStatus={(id, status: ProjectStatus) => {
-          const next = projectsRef.current.projects.map((p) =>
-            p.id === id ? { ...p, status, updatedAt: new Date().toISOString() } : p
-          );
-          applyProjectsState(next, projectsRef.current.activeProjectId);
-          flushProjectsToServer(next, projectsRef.current.activeProjectId);
-        }}
-      />
+      {projectsOpen && (
+        <Suspense fallback={null}>
+          <ProjectsDrawer
+            open={projectsOpen}
+            projects={projectsState.projects}
+            activeProjectId={activeProject.id}
+            onClose={() => setProjectsOpen(false)}
+            onSelectProject={(id) => {
+              const found = projectsState.projects.find((p) => p.id === id);
+              if (found) switchActiveProject(found);
+            }}
+            onCreateProject={(params, launchAiBuilder) => {
+              const created = createClientProject(projectsRef.current.projects, params);
+              const next = [created, ...projectsRef.current.projects];
+              applyProjectsState(next, created.id);
+              flushProjectsToServer(next, created.id);
+              setHistory({ past: [], present: created.spec, future: [] });
+              setActiveFocus(null);
+              setAiSuggestions(runLocalAudit(created.spec));
+              setLastPublishedUrl(undefined);
+              setProjectsOpen(false);
+              if (launchAiBuilder) {
+                setAiInitialTab('builder');
+                setAiPanelOpen(true);
+                setRightPanelOpen(true);
+              }
+              showToast(`Đã tiếp nhận dự án mới cho "${created.clientName}".`);
+            }}
+            onUpdateProjectMeta={(id, patch) => {
+              const next = projectsRef.current.projects.map((p) =>
+                p.id === id ? { ...p, ...patch, updatedAt: new Date().toISOString() } : p
+              );
+              applyProjectsState(next, projectsRef.current.activeProjectId);
+              flushProjectsToServer(next, projectsRef.current.activeProjectId);
+            }}
+            onLaunchAiBuilder={(proj) => {
+              if (proj.id !== activeProject.id) {
+                switchActiveProject(proj);
+              }
+              setProjectsOpen(false);
+              setAiInitialTab('builder');
+              setAiPanelOpen(true);
+              setRightPanelOpen(true);
+            }}
+            onDuplicateProject={(source) => {
+              const copy = duplicateClientProject(projectsRef.current.projects, source);
+              const next = [copy, ...projectsRef.current.projects];
+              applyProjectsState(next, projectsRef.current.activeProjectId);
+              flushProjectsToServer(next, projectsRef.current.activeProjectId);
+              showToast(`Đã tạo phiên bản sao: ${copy.projectName}`);
+            }}
+            onDeleteProject={(id) => {
+              if (projectsRef.current.projects.length <= 1) return;
+              const remaining = projectsRef.current.projects.filter((p) => p.id !== id);
+              const nextActive = id === activeProject.id ? remaining[0] : activeProject;
+              applyProjectsState(remaining, nextActive.id);
+              flushProjectsToServer(remaining, nextActive.id);
+              if (id === activeProject.id) {
+                setActiveFocus(null);
+                setHistory({ past: [], present: nextActive.spec, future: [] });
+                setAiSuggestions(runLocalAudit(nextActive.spec));
+              }
+              showToast('Đã xóa dự án.');
+            }}
+            onUpdateStatus={(id, status: ProjectStatus) => {
+              const next = projectsRef.current.projects.map((p) =>
+                p.id === id ? { ...p, status, updatedAt: new Date().toISOString() } : p
+              );
+              applyProjectsState(next, projectsRef.current.activeProjectId);
+              flushProjectsToServer(next, projectsRef.current.activeProjectId);
+            }}
+          />
+        </Suspense>
+      )}
 
       <PublishModal
         open={publishOpen}
@@ -1084,48 +1155,64 @@ export function StudioApp({ authStatus, onLoggedOut }: StudioAppProps) {
         onDownloadSpecJson={handleDownloadSpecJson}
       />
 
-      <DigitalMenuEditor
-        open={menuEditorOpen}
-        slug={activeProject.slug}
-        brandTitle={activeProject.projectName}
-        templateId={spec.templateId}
-        menu={spec.digitalMenu}
-        onChange={(digitalMenu) => commitSpec({ ...spec, digitalMenu })}
-        onClose={() => setMenuEditorOpen(false)}
-      />
+      {menuEditorOpen && (
+        <Suspense fallback={null}>
+          <DigitalMenuEditor
+            open={menuEditorOpen}
+            slug={activeProject.slug}
+            brandTitle={activeProject.projectName}
+            templateId={spec.templateId}
+            menu={spec.digitalMenu}
+            onChange={(digitalMenu) => commitSpec({ ...spec, digitalMenu })}
+            onClose={() => setMenuEditorOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <VersionHistoryDrawer
-        open={versionsOpen}
-        slug={activeProject.slug}
-        currentSpec={spec}
-        onClose={() => setVersionsOpen(false)}
-        onPreviewVersion={(verSpec, label) => setPreviewState({ spec: verSpec, label })}
-        onRestoredSpec={(restoredSpec, label) => {
-          setPreviewState(null);
-          commitSpec(restoredSpec);
-          setAiSuggestions(runLocalAudit(restoredSpec));
-          showToast(`Đã khôi phục phiên bản: ${label}`);
-        }}
-      />
+      {versionsOpen && (
+        <Suspense fallback={null}>
+          <VersionHistoryDrawer
+            open={versionsOpen}
+            slug={activeProject.slug}
+            currentSpec={spec}
+            onClose={() => setVersionsOpen(false)}
+            onPreviewVersion={(verSpec, label) => setPreviewState({ spec: verSpec, label })}
+            onRestoredSpec={(restoredSpec, label) => {
+              setPreviewState(null);
+              commitSpec(restoredSpec);
+              setAiSuggestions(runLocalAudit(restoredSpec));
+              showToast(`Đã khôi phục phiên bản: ${label}`);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <SeoPanel
-        open={seoOpen}
-        slug={activeProject.slug}
-        spec={spec}
-        onUpdateMeta={(meta) => commitSpec({ ...spec, meta })}
-        onUpdateMenuSeo={(seo) => {
-          if (!spec.digitalMenu) return;
-          commitSpec({ ...spec, digitalMenu: { ...spec.digitalMenu, seo } });
-        }}
-        onClose={() => setSeoOpen(false)}
-      />
+      {seoOpen && (
+        <Suspense fallback={null}>
+          <SeoPanel
+            open={seoOpen}
+            slug={activeProject.slug}
+            spec={spec}
+            onUpdateMeta={(meta) => commitSpec({ ...spec, meta })}
+            onUpdateMenuSeo={(seo) => {
+              if (!spec.digitalMenu) return;
+              commitSpec({ ...spec, digitalMenu: { ...spec.digitalMenu, seo } });
+            }}
+            onClose={() => setSeoOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      <AnalyticsDrawer
-        open={analyticsOpen}
-        projects={projectsState.projects}
-        activeSlug={activeProject.slug}
-        onClose={() => setAnalyticsOpen(false)}
-      />
+      {analyticsOpen && (
+        <Suspense fallback={null}>
+          <AnalyticsDrawer
+            open={analyticsOpen}
+            projects={projectsState.projects}
+            activeSlug={activeProject.slug}
+            onClose={() => setAnalyticsOpen(false)}
+          />
+        </Suspense>
+      )}
 
       <SecurityModal
         open={securityOpen}
@@ -1133,6 +1220,11 @@ export function StudioApp({ authStatus, onLoggedOut }: StudioAppProps) {
         envManaged={Boolean(authStatus?.envManaged)}
         onClose={() => setSecurityOpen(false)}
         onLoggedOut={() => onLoggedOut?.()}
+      />
+
+      <DesktopAppModal
+        open={desktopModalOpen}
+        onClose={() => setDesktopModalOpen(false)}
       />
 
       {toast && (

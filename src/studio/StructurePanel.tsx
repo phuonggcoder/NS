@@ -22,6 +22,8 @@ function getSectionSummary(section: LandingSection): string {
       return section.logoText;
     case 'hero':
       return section.headline;
+    case 'logos':
+      return `${section.items.length} đối tác`;
     case 'stats':
       return `${section.items.length} chỉ số`;
     case 'about':
@@ -32,6 +34,10 @@ function getSectionSummary(section: LandingSection): string {
       return `${section.items.length} hình ảnh`;
     case 'features':
       return `${section.items.length} điểm nổi bật`;
+    case 'process':
+      return `${section.items.length} bước quy trình`;
+    case 'video':
+      return section.title;
     case 'pricing':
       return `${section.tiers.length} gói giá`;
     case 'testimonials':

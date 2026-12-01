@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { sanitizeSlug, storeGet, storeSet } from './server-store.mjs';
+import { sanitizeSlug, storeGet, storeSet, withKeyLock } from './server-store.mjs';
 
 const MAX_DAYS_RETAINED = 90;
 let runtimeSalt = null;
@@ -64,55 +64,57 @@ export async function trackAnalyticsEvent(req, body, rootDir = process.cwd()) {
   const source = event === 'qr_visit' ? 'QR Code' : normalizeReferrerSource(body?.referrer);
 
   const key = `analytics:${slug}`;
-  const store = (await storeGet(key, { slug, days: {} }, rootDir)) || { slug, days: {} };
-  const days = store.days && typeof store.days === 'object' ? store.days : {};
+  return withKeyLock(`${rootDir}:${key}`, async () => {
+    const store = (await storeGet(key, { slug, days: {} }, rootDir)) || { slug, days: {} };
+    const days = store.days && typeof store.days === 'object' ? store.days : {};
 
-  if (!days[today]) {
-    days[today] = {
-      pageViews: 0,
-      menuViews: 0,
-      qrVisits: 0,
-      visitors: [],
-      pages: {},
-      items: {},
-      sources: {},
-    };
-  }
-
-  const bucket = days[today];
-  if (event === 'page_view') {
-    bucket.pageViews = (bucket.pageViews || 0) + 1;
-    bucket.pages[pathStr] = (bucket.pages[pathStr] || 0) + 1;
-  } else if (event === 'menu_view') {
-    bucket.menuViews = (bucket.menuViews || 0) + 1;
-    bucket.pages[pathStr] = (bucket.pages[pathStr] || 0) + 1;
-  } else if (event === 'qr_visit') {
-    bucket.qrVisits = (bucket.qrVisits || 0) + 1;
-    bucket.menuViews = (bucket.menuViews || 0) + 1;
-    bucket.pages[pathStr] = (bucket.pages[pathStr] || 0) + 1;
-  } else if (event === 'menu_item_view' && itemName) {
-    bucket.items[itemName] = (bucket.items[itemName] || 0) + 1;
-  }
-
-  if (event !== 'menu_item_view') {
-    bucket.sources[source] = (bucket.sources[source] || 0) + 1;
-  }
-
-  if (!Array.isArray(bucket.visitors)) bucket.visitors = [];
-  if (!bucket.visitors.includes(visitorHash) && bucket.visitors.length < 2000) {
-    bucket.visitors.push(visitorHash);
-  }
-
-  // Prune old days > MAX_DAYS_RETAINED
-  const sortedDates = Object.keys(days).sort();
-  if (sortedDates.length > MAX_DAYS_RETAINED) {
-    for (const oldDate of sortedDates.slice(0, sortedDates.length - MAX_DAYS_RETAINED)) {
-      delete days[oldDate];
+    if (!days[today]) {
+      days[today] = {
+        pageViews: 0,
+        menuViews: 0,
+        qrVisits: 0,
+        visitors: [],
+        pages: {},
+        items: {},
+        sources: {},
+      };
     }
-  }
 
-  await storeSet(key, { slug, days, updatedAt: new Date().toISOString() }, rootDir);
-  return { ok: true };
+    const bucket = days[today];
+    if (event === 'page_view') {
+      bucket.pageViews = (bucket.pageViews || 0) + 1;
+      bucket.pages[pathStr] = (bucket.pages[pathStr] || 0) + 1;
+    } else if (event === 'menu_view') {
+      bucket.menuViews = (bucket.menuViews || 0) + 1;
+      bucket.pages[pathStr] = (bucket.pages[pathStr] || 0) + 1;
+    } else if (event === 'qr_visit') {
+      bucket.qrVisits = (bucket.qrVisits || 0) + 1;
+      bucket.menuViews = (bucket.menuViews || 0) + 1;
+      bucket.pages[pathStr] = (bucket.pages[pathStr] || 0) + 1;
+    } else if (event === 'menu_item_view' && itemName) {
+      bucket.items[itemName] = (bucket.items[itemName] || 0) + 1;
+    }
+
+    if (event !== 'menu_item_view') {
+      bucket.sources[source] = (bucket.sources[source] || 0) + 1;
+    }
+
+    if (!Array.isArray(bucket.visitors)) bucket.visitors = [];
+    if (!bucket.visitors.includes(visitorHash) && bucket.visitors.length < 2000) {
+      bucket.visitors.push(visitorHash);
+    }
+
+    // Prune old days > MAX_DAYS_RETAINED
+    const sortedDates = Object.keys(days).sort();
+    if (sortedDates.length > MAX_DAYS_RETAINED) {
+      for (const oldDate of sortedDates.slice(0, sortedDates.length - MAX_DAYS_RETAINED)) {
+        delete days[oldDate];
+      }
+    }
+
+    await storeSet(key, { slug, days, updatedAt: new Date().toISOString() }, rootDir);
+    return { ok: true };
+  });
 }
 
 export async function queryAnalytics({ slug, daysCount = 30 }, rootDir = process.cwd()) {

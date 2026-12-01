@@ -1070,3 +1070,32 @@ body,
     overflow-y: auto !important;
   }
 }
+
+.st-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.st-status-new {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.st-status-processing {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.st-status-completed {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.st-status-cancelled {
+  background: #fee2e2;
+  color: #b91c1c;
+}

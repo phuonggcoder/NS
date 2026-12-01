@@ -2,6 +2,7 @@ import {
   buildServerProjectContext,
   clampRuleWords,
 } from './server-ai-memory.mjs';
+import { KV_KEYS, storeGet, storeSet } from './server-store.mjs';
 
 const AI_TIMEOUT_MS = 15000;
 const GEMINI_MODEL_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
@@ -50,6 +51,215 @@ export function getAiConfigFromEnv() {
     baseUrl: openaiBase,
     geminiBaseUrl: geminiBase,
   };
+}
+
+function isPrivateOrMetadataHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  if (!host) return true;
+  if (host === '169.254.169.254') return true;
+  if (host.startsWith('10.') || host.startsWith('192.168.')) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) return true;
+  if (host.endsWith('.internal')) return true;
+  return false;
+}
+
+function isLoopbackHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+export function validateAiBaseUrl(rawUrl, provider = 'openai') {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return { valid: true, url: '' };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { valid: false, error: 'AI Base URL phải bắt đầu bằng https:// hoặc http://.' };
+    }
+    const isDesktopOrDev =
+      process.env.NODE_ENV !== 'production' || process.env.SPECPAGE_DESKTOP === '1';
+    if (isPrivateOrMetadataHost(parsed.hostname)) {
+      return { valid: false, error: 'Không thể trỏ AI Base URL về địa chỉ mạng nội bộ.' };
+    }
+    if (isLoopbackHost(parsed.hostname)) {
+      if (provider !== 'ollama' && !isDesktopOrDev) {
+        return { valid: false, error: 'Production Cloud không cho phép trỏ AI về localhost.' };
+      }
+      return { valid: true, url: parsed.toString().replace(/\/$/, '') };
+    }
+    if (!isDesktopOrDev && parsed.protocol !== 'https:') {
+      return { valid: false, error: 'Production yêu cầu AI Base URL dùng HTTPS.' };
+    }
+    return { valid: true, url: parsed.toString().replace(/\/$/, '') };
+  } catch {
+    return { valid: false, error: 'AI Base URL không đúng định dạng.' };
+  }
+}
+
+function maskAiKey(key) {
+  const s = String(key || '').trim();
+  if (!s) return '';
+  if (s.length <= 8) return '****';
+  return `***${s.slice(-4)}`;
+}
+
+export async function resolveAiConfig(rootDir = process.cwd()) {
+  const envCfg = getAiConfigFromEnv();
+  const stored = await storeGet(KV_KEYS.AI_SETTINGS, null, rootDir);
+  if (!stored || typeof stored !== 'object' || !stored.enabled || stored.provider === 'env') {
+    return envCfg;
+  }
+
+  const provider =
+    stored.provider === 'gemini' || stored.provider === 'openai' || stored.provider === 'ollama'
+      ? stored.provider
+      : 'env';
+
+  if (provider === 'gemini') {
+    const apiKey = String(stored.apiKey || '').trim();
+    if (!apiKey) return envCfg;
+    const baseCheck = validateAiBaseUrl(
+      stored.baseUrl || 'https://generativelanguage.googleapis.com',
+      'gemini'
+    );
+    return {
+      configured: true,
+      provider: 'gemini',
+      model: normalizeGeminiModelName(stored.model) || 'gemini-2.5-flash',
+      apiKey,
+      baseUrl: envCfg.baseUrl,
+      geminiBaseUrl: baseCheck.valid && baseCheck.url ? baseCheck.url : envCfg.geminiBaseUrl,
+      source: 'studio-settings',
+    };
+  }
+
+  if (provider === 'openai') {
+    const apiKey = String(stored.apiKey || '').trim();
+    if (!apiKey) return envCfg;
+    const baseCheck = validateAiBaseUrl(
+      stored.baseUrl || 'https://api.openai.com/v1',
+      'openai'
+    );
+    return {
+      configured: true,
+      provider: 'openai',
+      model: String(stored.model || '').trim() || 'gpt-4o-mini',
+      apiKey,
+      baseUrl: baseCheck.valid && baseCheck.url ? baseCheck.url : 'https://api.openai.com/v1',
+      geminiBaseUrl: envCfg.geminiBaseUrl,
+      source: 'studio-settings',
+    };
+  }
+
+  if (provider === 'ollama') {
+    const baseCheck = validateAiBaseUrl(
+      stored.baseUrl || 'http://127.0.0.1:11434/v1',
+      'ollama'
+    );
+    return {
+      configured: true,
+      provider: 'ollama',
+      model: String(stored.model || '').trim() || 'qwen2.5:7b',
+      apiKey: String(stored.apiKey || '').trim() || 'ollama',
+      baseUrl: baseCheck.valid && baseCheck.url ? baseCheck.url : 'http://127.0.0.1:11434/v1',
+      geminiBaseUrl: envCfg.geminiBaseUrl,
+      source: 'studio-settings',
+    };
+  }
+
+  return envCfg;
+}
+
+export async function getPublicAiSettings(rootDir = process.cwd()) {
+  const stored = (await storeGet(KV_KEYS.AI_SETTINGS, null, rootDir)) || {};
+  const envCfg = getAiConfigFromEnv();
+  return {
+    enabled: Boolean(stored.enabled),
+    provider: stored.provider || (envCfg.configured ? envCfg.provider : 'gemini'),
+    model: stored.model || (envCfg.configured ? envCfg.model : 'gemini-2.5-flash'),
+    baseUrl: stored.baseUrl || '',
+    apiKeyMasked: maskAiKey(stored.apiKey || ''),
+    hasApiKey: Boolean(stored.apiKey),
+    envConfigured: envCfg.configured,
+    envProvider: envCfg.provider,
+    envModel: envCfg.model,
+  };
+}
+
+export async function saveAiSettings(patch, rootDir = process.cwd()) {
+  const current = (await storeGet(KV_KEYS.AI_SETTINGS, null, rootDir)) || {};
+  const provider =
+    patch?.provider === 'gemini' ||
+    patch?.provider === 'openai' ||
+    patch?.provider === 'ollama' ||
+    patch?.provider === 'env'
+      ? patch.provider
+      : current.provider || 'gemini';
+
+  const rawBase = patch?.baseUrl !== undefined ? String(patch.baseUrl).trim() : String(current.baseUrl || '');
+  if (rawBase) {
+    const check = validateAiBaseUrl(rawBase, provider);
+    if (!check.valid) {
+      return { ok: false, error: check.error };
+    }
+  }
+
+  let nextKey = String(current.apiKey || '');
+  if (typeof patch?.apiKey === 'string') {
+    const incoming = patch.apiKey.trim();
+    if (!incoming) {
+      if (patch.clearApiKey) nextKey = '';
+    } else if (!incoming.startsWith('***') && incoming !== '****') {
+      nextKey = incoming.slice(0, 300);
+    }
+  }
+
+  const next = {
+    enabled: patch?.enabled !== undefined ? Boolean(patch.enabled) : Boolean(current.enabled),
+    provider,
+    model: String(patch?.model !== undefined ? patch.model : current.model || '').trim().slice(0, 120),
+    baseUrl: rawBase.slice(0, 300),
+    apiKey: nextKey,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await storeSet(KV_KEYS.AI_SETTINGS, next, rootDir);
+  return { ok: true, settings: await getPublicAiSettings(rootDir) };
+}
+
+export async function testAiConnection(rootDir = process.cwd()) {
+  const config = await resolveAiConfig(rootDir);
+  if (!config.configured) {
+    return {
+      ok: false,
+      provider: 'local',
+      modelUsed: config.model,
+      error: 'Chưa bật AI Cloud/Local. Hãy nhập API Key Gemini/OpenAI hoặc cấu hình Ollama.',
+    };
+  }
+  const startedAt = Date.now();
+  try {
+    const result = await callConfiguredProvider(
+      config,
+      'Trả về JSON ngắn: {"reply": "Kết nối thành công"}',
+      'Kiểm tra kết nối API.'
+    );
+    return {
+      ok: true,
+      provider: config.provider,
+      modelUsed: config.model,
+      latencyMs: Date.now() - startedAt,
+      reply: typeof result?.reply === 'string' ? result.reply : 'Kết nối AI sẵn sàng!',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      provider: config.provider,
+      modelUsed: config.model,
+      latencyMs: Date.now() - startedAt,
+      error: err instanceof Error ? err.message : 'Không thể kết nối AI provider.',
+    };
+  }
 }
 
 function stripJsonFences(raw) {
@@ -365,9 +575,140 @@ function buildHolisticAuditFallback(projectCtx) {
   };
 }
 
+function detectWebsiteIndustryFromBrief(text, hintType = '') {
+  const cleanHint = String(hintType || '').trim();
+  if (cleanHint && cleanHint !== 'auto') return cleanHint;
+  const lower = String(text || '').toLowerCase();
+  if (/bất động sản|căn hộ|chung cư|biệt thự|đất nền|shophouse|dự án/.test(lower)) return 'real-estate';
+  if (/nha khoa|thẩm mỹ|spa|phòng khám|bác sĩ|niềng răng|implant|da liễu/.test(lower)) return 'clinic-spa';
+  if (/khóa học|ielts|giáo dục|trung tâm|đào tạo|học viên|gia sư|luyện thi/.test(lower)) return 'education-course';
+  if (/thời trang|mỹ phẩm|váy|áo|skincare|son|shop|cửa hàng|giày/.test(lower)) return 'ecommerce-fashion';
+  if (/nội thất|kiến trúc|thi công|cải tạo|nhà ở|xây dựng|decor/.test(lower)) return 'interior-arch';
+  if (/sự kiện|hội thảo|workshop|event|diễn giả|hội nghị|vé/.test(lower)) return 'event-conference';
+  if (/trà sữa|milk tea|trân châu|topping/.test(lower)) return 'milk-tea';
+  if (/cà phê|coffee|espresso|latte|cold brew|rang xay/.test(lower)) return 'coffee-shop';
+  if (/bánh|bakery|croissant|bánh kem|pastry/.test(lower)) return 'bakery';
+  if (/nhà hàng|quán ăn|lẩu|nướng|hải sản|bếp|ẩm thực/.test(lower)) return 'restaurant';
+  if (/portfolio|cá nhân|freelancer|designer|tư vấn riêng|cv/.test(lower)) return 'personal-portfolio';
+  if (/dịch vụ|sửa chữa|vệ sinh|luật|kế toán/.test(lower)) return 'service-business';
+  return 'business';
+}
+
+function buildFullSiteLocalBlueprint(input, context = {}, projectCtx = null) {
+  const raw = String(input || '').trim();
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const phoneMatch = raw.match(/(0|\+84)[0-9.\s]{8,13}/);
+  const emailMatch = raw.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  const templateId = detectWebsiteIndustryFromBrief(raw, context.websiteType);
+
+  const presetByTemplate = {
+    'real-estate': 'luxury-gold',
+    'clinic-spa': 'speckit-crisp',
+    'education-course': 'aurora-saas',
+    'ecommerce-fashion': 'warm-editorial',
+    'interior-arch': 'nordic-minimal',
+    'event-conference': 'obsidian-studio',
+    'coffee-shop': 'warm-editorial',
+    'bakery': 'warm-editorial',
+    'milk-tea': 'speckit-crisp',
+    'restaurant': 'luxury-gold',
+    'personal-portfolio': 'obsidian-studio',
+  };
+
+  const brandName = String(
+    context.brandName ||
+      context.projectName ||
+      (lines[0] && lines[0].length <= 42 ? lines[0].replace(/^[-*•\d.)\s]+/, '') : '') ||
+      projectCtx?.spec?.meta?.title?.split('—')[0] ||
+      'Thương Hiệu Chuyên Nghiệp'
+  ).trim();
+
+  const summaryLine =
+    lines.find((l) => l.length > 20) ||
+    `${brandName} mang đến giải pháp chuyên nghiệp, minh bạch chi phí và trải nghiệm khách hàng vượt trội.`;
+
+  const phone = phoneMatch ? phoneMatch[0].trim() : '0909 123 456';
+  const email = emailMatch ? emailMatch[0].trim() : 'lienhe@thuonghieu.vn';
+
+  return {
+    recommendedTemplateId: templateId,
+    recommendedPresetId: presetByTemplate[templateId] || 'speckit-crisp',
+    brandProfile: {
+      industry: templateId,
+      tone: 'Chuyên nghiệp, tin cậy, rõ ràng giá trị',
+      audience: 'Khách hàng mục tiêu tìm kiếm dịch vụ chất lượng cao',
+      usp: summaryLine.slice(0, 180),
+    },
+    meta: {
+      title: `${brandName} — Giải pháp & Dịch vụ Chuyên nghiệp`,
+      description: `${summaryLine.slice(0, 130)} Liên hệ ngay ${phone} để được tư vấn nhanh.`,
+    },
+    hero: {
+      badge: `Chính thức từ ${brandName}`,
+      headline: `${brandName} —`,
+      highlightText: 'Chuẩn chất lượng, tối ưu trải nghiệm',
+      subheadline: summaryLine.slice(0, 220),
+      primaryCtaLabel: 'Nhận tư vấn & Báo giá ngay',
+      secondaryCtaLabel: 'Xem chi tiết dịch vụ',
+      trustChips: ['Cam kết minh bạch', 'Hỗ trợ 1-1 nhanh chóng', 'Bảo hành rõ ràng'],
+    },
+    stats: [
+      { value: '500+', label: 'Khách hàng tin chọn', note: 'Trên toàn quốc' },
+      { value: '4.9/5', label: 'Đánh giá hài lòng', note: 'Phản hồi thực tế' },
+      { value: '24/7', label: 'Hỗ trợ trực tuyến', note: 'Qua Hotline & Zalo' },
+      { value: '100%', label: 'Minh bạch chi phí', note: 'Không phát sinh ẩn' },
+    ],
+    features: {
+      title: `Tại sao khách hàng lựa chọn ${brandName}?`,
+      subtitle: 'Tập trung vào giá trị thực tế, quy trình rõ ràng và đồng hành dài lâu.',
+      items: [
+        {
+          icon: 'award',
+          title: 'Chất lượng kiểm chứng',
+          description: 'Quy trình chuẩn hóa từ khâu tiếp nhận đến bàn giao, cam kết đúng tiêu chuẩn.',
+        },
+        {
+          icon: 'zap',
+          title: 'Phản hồi & Triển khai nhanh',
+          description: 'Tiết kiệm tối đa thời gian chờ đợi của khách hàng với đội ngũ chuyên trách.',
+        },
+        {
+          icon: 'shield',
+          title: 'Hậu mãi & Bảo hành tận tâm',
+          description: 'Luôn sẵn sàng hỗ trợ qua Zalo và Hotline ngay cả sau khi hoàn tất dịch vụ.',
+        },
+      ],
+    },
+    process: {
+      title: 'Quy trình làm việc tinh gọn 4 bước',
+      subtitle: 'Rõ ràng tiến độ ngay từ ngày đầu làm việc.',
+      items: [
+        { stepNumber: '01', title: 'Tư vấn nhu cầu', description: 'Lắng nghe yêu cầu và đề xuất phương án tối ưu chi phí nhất.', duration: '30 phút' },
+        { stepNumber: '02', title: 'Báo giá minh bạch', description: 'Gửi chi tiết hạng mục, thời gian thực hiện và quyền lợi.', duration: 'Trong ngày' },
+        { stepNumber: '03', title: 'Thực hiện & Kiểm duyệt', description: 'Cập nhật tiến độ trực tiếp để khách hàng theo dõi sát sao.', duration: 'Đúng hẹn' },
+        { stepNumber: '04', title: 'Bàn giao & Đồng hành', description: 'Nghiệm thu hoàn chỉnh và kích hoạt chế độ bảo hành.', duration: 'Dài hạn' },
+      ],
+    },
+    contact: {
+      title: `Liên hệ trực tiếp với ${brandName}`,
+      subtitle: 'Để lại thông tin, chúng tôi sẽ liên hệ tư vấn và gửi báo giá chi tiết trong 15 phút.',
+      phone,
+      email,
+      address: 'TP. Hồ Chí Minh & Hỗ trợ toàn quốc',
+    },
+  };
+}
+
 function buildLocalFallback(task, input, context = {}, projectCtx = null) {
   if (task === 'holistic_audit') {
     return buildHolisticAuditFallback(projectCtx);
+  }
+  if (task === 'generate_full_site') {
+    const blueprint = buildFullSiteLocalBlueprint(input, context, projectCtx);
+    return {
+      text: `Đã dựng khung website ngành ${blueprint.recommendedTemplateId} cho "${blueprint.meta.title}".`,
+      blueprint,
+    };
   }
 
   const clean = normalizeSpacesAndPunctuation(input);
@@ -482,7 +823,7 @@ export async function generateAiContent(payload, options = {}) {
   const input = String(payload?.input || '').slice(0, 6000);
   const context = payload?.context && typeof payload.context === 'object' ? payload.context : {};
   const rootDir = options.rootDir || process.cwd();
-  const config = getAiConfigFromEnv();
+  const config = await resolveAiConfig(rootDir);
 
   const projectCtx = await buildServerProjectContext({
     projectId: payload?.projectId || context.projectId,
@@ -515,7 +856,9 @@ export async function generateAiContent(payload, options = {}) {
     projectCtx?.systemContextBlock || '',
     task === 'holistic_audit'
       ? 'Trả về JSON hợp lệ: {"summary": "...", "recommendations": [{"id": "...", "priority": "high|medium|low", "category": "seo|conversion|copy|menu|design", "title": "...", "reason": "...", "targetSectionType": "hero|meta|cta|products|menu_item", "targetField": "headline|subheadline|description|title|primaryLabel|<menuItemId>", "currentValue": "...", "suggestedValue": "..."}]} gồm tối đa 5 đề xuất giá trị cao nhất.'
-      : 'Luôn trả về JSON hợp lệ với cấu trúc: {"text": "...", "alternatives": ["..."], "notes": ["..."]}. Không bịa thông số kỹ thuật hay giá cả không có trong ngữ cảnh.',
+      : task === 'generate_full_site'
+        ? 'Hãy thiết kế cấu trúc & nội dung trọn bộ website bằng tiếng Việt tự nhiên, thuyết phục theo yêu cầu khách hàng. Trả về JSON hợp lệ dạng {"blueprint": {"recommendedTemplateId": "business|real-estate|clinic-spa|education-course|ecommerce-fashion|interior-arch|event-conference|restaurant|coffee-shop|milk-tea|bakery|service-business|personal-portfolio|creator-store", "recommendedPresetId": "speckit-crisp|obsidian-studio|warm-editorial|aurora-saas|luxury-gold|nordic-minimal", "brandProfile": {"industry": "...", "tone": "...", "audience": "...", "usp": "..."}, "meta": {"title": "...", "description": "..."}, "hero": {"badge": "...", "headline": "...", "highlightText": "...", "subheadline": "...", "primaryCtaLabel": "...", "secondaryCtaLabel": "...", "trustChips": ["...", "...", "..."]}, "stats": [{"value": "...", "label": "...", "note": "..."}], "features": {"title": "...", "subtitle": "...", "items": [{"icon": "sparkles|shield|zap|award|clock|heart", "title": "...", "description": "..."}]}, "process": {"title": "...", "subtitle": "...", "items": [{"stepNumber": "01", "title": "...", "description": "...", "duration": "..."}]}, "products": {"title": "...", "subtitle": "...", "items": [{"name": "...", "price": "...", "badge": "...", "description": "..."}]}, "pricing": {"title": "...", "subtitle": "...", "tiers": [{"name": "...", "price": "...", "period": "...", "description": "...", "features": ["..."], "highlighted": true}]}, "faq": [{"question": "...", "answer": "..."}], "contact": {"phone": "...", "email": "...", "address": "...", "title": "...", "subtitle": "..."}}}.'
+        : 'Luôn trả về JSON hợp lệ với cấu trúc: {"text": "...", "alternatives": ["..."], "notes": ["..."]}. Không bịa thông số kỹ thuật hay giá cả không có trong ngữ cảnh.',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -523,6 +866,8 @@ export async function generateAiContent(payload, options = {}) {
   const taskInstructions = {
     holistic_audit:
       'Đọc toàn bộ LandingPageSpec, DigitalMenu, lỗi SEO và chỉ số Analytics trong systemInstruction. Đề xuất top 5 cải thiện cụ thể có thể Apply 1 chạm.',
+    generate_full_site:
+      'Phân tích brief yêu cầu thiết kế web của khách hàng, chọn templateId & theme preset phù hợp nhất, và viết trọn bộ nội dung tiếng Việt chuyên nghiệp cho mọi khối trên trang.',
     autofill: 'Tóm tắt & trích xuất nội dung chuyên nghiệp cho landing page.',
     website_copy: 'Viết nội dung giới thiệu website mạch lạc, đúng tông giọng thương hiệu.',
     product_desc: 'Viết mô tả sản phẩm súc tích, nêu rõ lợi ích và kêu gọi hành động.',
@@ -545,6 +890,29 @@ export async function generateAiContent(payload, options = {}) {
 
   try {
     const remote = await callConfiguredProvider(config, systemInstruction, userPrompt);
+
+    if (task === 'generate_full_site') {
+      const bp = remote?.blueprint && typeof remote.blueprint === 'object' ? remote.blueprint : remote;
+      if (!bp || typeof bp !== 'object' || (!bp.hero && !bp.meta)) {
+        throw new Error('AI không trả về blueprint website hợp lệ');
+      }
+      const fallbackBp = buildFullSiteLocalBlueprint(input, context, projectCtx);
+      const mergedBlueprint = {
+        ...fallbackBp,
+        ...bp,
+        brandProfile: { ...fallbackBp.brandProfile, ...(bp.brandProfile || {}) },
+        meta: { ...fallbackBp.meta, ...(bp.meta || {}) },
+        hero: { ...fallbackBp.hero, ...(bp.hero || {}) },
+        contact: { ...fallbackBp.contact, ...(bp.contact || {}) },
+      };
+      return {
+        ok: true,
+        providerUsed: config.provider,
+        modelUsed: config.model,
+        text: `AI (${config.provider}) đã thiết kế xong cấu trúc website ngành ${mergedBlueprint.recommendedTemplateId}.`,
+        blueprint: mergedBlueprint,
+      };
+    }
 
     if (task === 'holistic_audit') {
       const recs = Array.isArray(remote?.recommendations) ? remote.recommendations.slice(0, 5) : [];
@@ -635,12 +1003,13 @@ export async function extractLearnedRuleFromFeedback({
   action,
   note,
   memory,
+  rootDir = process.cwd(),
 }) {
   if (action !== 'edited' && action !== 'rejected') {
     return '';
   }
 
-  const config = getAiConfigFromEnv();
+  const config = await resolveAiConfig(rootDir);
   if (!config.configured) {
     return buildLocalRuleHeuristic({ taskType, aiOutput, userFinalOutput, action, note });
   }

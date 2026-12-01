@@ -3,6 +3,7 @@ import type {
   ClientFeedbackItem,
   ClientProject,
   LandingPageSpec,
+  ProjectPaymentStatus,
   ProjectStatus,
 } from '../types/spec';
 import { cloneSpec, generateId, loadStoredSpec } from './storage';
@@ -105,6 +106,14 @@ export function createClientProject(
     clientName: string;
     templateId: string;
     notes?: string;
+    clientPhone?: string;
+    clientEmail?: string;
+    targetDomain?: string;
+    packagePrice?: string;
+    depositPaid?: string;
+    paymentStatus?: ProjectPaymentStatus;
+    deadline?: string;
+    clientBrief?: string;
   }
 ): ClientProject {
   const slug = makeUniqueSlug(slugifyVietnamese(params.projectName), existing);
@@ -119,6 +128,15 @@ export function createClientProject(
     notes: params.notes?.trim() || '',
     updatedAt: new Date().toISOString(),
     reviewToken: createClientReviewToken(),
+    websiteType: params.templateId,
+    clientPhone: params.clientPhone?.trim() || '',
+    clientEmail: params.clientEmail?.trim() || '',
+    targetDomain: params.targetDomain?.trim() || '',
+    packagePrice: params.packagePrice?.trim() || '',
+    depositPaid: params.depositPaid?.trim() || '',
+    paymentStatus: params.paymentStatus || 'unpaid',
+    deadline: params.deadline?.trim() || '',
+    clientBrief: params.clientBrief?.trim() || '',
     spec,
   };
 }
@@ -234,7 +252,24 @@ export function updateSpecInProject(
   projects: ClientProject[],
   projectId: string,
   spec: LandingPageSpec,
-  patchMeta?: Partial<Pick<ClientProject, 'status' | 'publishedUrl' | 'projectName' | 'clientName'>>
+  patchMeta?: Partial<
+    Pick<
+      ClientProject,
+      | 'status'
+      | 'publishedUrl'
+      | 'projectName'
+      | 'clientName'
+      | 'notes'
+      | 'clientPhone'
+      | 'clientEmail'
+      | 'targetDomain'
+      | 'packagePrice'
+      | 'depositPaid'
+      | 'paymentStatus'
+      | 'deadline'
+      | 'clientBrief'
+    >
+  >
 ): ClientProject[] {
   return projects.map((p) =>
     p.id === projectId

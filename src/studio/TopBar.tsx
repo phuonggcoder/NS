@@ -7,6 +7,7 @@ import {
   FolderKanban,
   Globe,
   History,
+  Monitor,
   MoreHorizontal,
   PanelLeft,
   PanelRight,
@@ -51,6 +52,7 @@ interface TopBarProps {
   onOpenOrders: () => void;
   onOpenSpecModal: () => void;
   onOpenSecurity: () => void;
+  onOpenDesktopModal?: () => void;
   onOpenLivePreview: () => void;
   onOpenPublishModal: () => void;
 }
@@ -83,6 +85,7 @@ export function TopBar({
   onOpenOrders,
   onOpenSpecModal,
   onOpenSecurity,
+  onOpenDesktopModal,
   onOpenLivePreview,
   onOpenPublishModal,
 }: TopBarProps) {
@@ -381,6 +384,25 @@ export function TopBar({
                   </div>
                 </div>
               </button>
+
+              {onOpenDesktopModal && (
+                <button
+                  type="button"
+                  className="st-menu-item"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onOpenDesktopModal();
+                  }}
+                >
+                  <Monitor size={15} style={{ marginTop: 2, color: '#2563eb' }} />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 12.5 }}>Phần mềm PC Windows (.exe)</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>
+                      Tải bản Desktop & đóng gói Setup .exe
+                    </div>
+                  </div>
+                </button>
+              )}
 
               <button
                 type="button"

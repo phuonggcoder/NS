@@ -65,6 +65,12 @@ export function buildClientSpecContext(spec: LandingPageSpec): CompactSpecContex
         return { ...base, title: s.title, itemsCount: s.items.length };
       case 'contact':
         return { ...base, title: s.title, phone: s.phone, email: s.email };
+      case 'logos':
+        return { ...base, title: s.title, partners: s.items.map((i) => i.name) };
+      case 'process':
+        return { ...base, title: s.title, steps: s.items.map((st) => st.title) };
+      case 'video':
+        return { ...base, title: s.title, subtitle: s.subtitle };
       default:
         return base;
     }

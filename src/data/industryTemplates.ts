@@ -1,5 +1,6 @@
 import type { LandingPageSpec } from '../types/spec';
 import { cloneSpec } from '../utils/storage';
+import { AGENCY_TEMPLATES } from './agencyTemplates';
 import { createDefaultDigitalMenu } from './digitalMenuDefaults';
 import { PLACEHOLDER_ART } from './placeholders';
 import { getPresetById } from './themes';
@@ -1036,4 +1037,5 @@ export const INDUSTRY_TEMPLATES: IndustryTemplateEntry[] = [
     description: 'Phòng khám, Spa, Tư vấn: quy trình 4 bước, bảng giá niêm yết & đặt lịch hẹn.',
     spec: serviceBusinessSpec,
   },
+  ...AGENCY_TEMPLATES,
 ];

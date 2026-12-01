@@ -12,9 +12,19 @@ SpecPage Studio giúp bạn thiết kế, tùy biến cấu trúc/giao diện, d
 - **Luôn ghi nhớ dữ liệu (Cloud Persistence)**:
   - Hỗ trợ 3 chế độ lưu tự động trong [server-store.mjs](server-store.mjs): **Upstash Redis Free**, **Supabase Free**, hoặc **Server Disk** (`data/kv/`).
   - Ngay cả khi chạy trên **Render Free** (bị reset ổ đĩa mỗi lần ngủ/restart), server vẫn tự khôi phục toàn bộ dự án, trang khách đã xuất bản (`/clients/<slug>/index.html`), đơn hàng và góp ý từ Cloud.
-- **AI Trợ lý tích hợp**:
-  - **AI Tự động điền**: Dán bài viết Facebook/Zalo, CV, bảng giá -> AI tách và điền vào từng khối.
-  - **AI Kiểm lỗi & Gợi ý (Xem thử / Chấp nhận / Từ chối)**: Quét lỗi chính tả tiếng Việt, tương phản màu WCAG, link neo `#anchor`, lưới sản phẩm và SEO.
+- **Hệ thống Thiết kế Web 16 Khối & Pattern Nền (v2.1)**:
+  - Đầy đủ 16 khối giao diện (`navbar`, `hero`, `logos`, `stats`, `about`, `products`, `gallery`, `features`, `process`, `video`, `pricing`, `testimonials`, `faq`, `cta`, `contact`, `footer`), họa tiết nền trang trí (`Chấm bi`, `Lưới mảnh`, `Ánh sáng Mesh`), **9 Theme Presets** (`Aurora SaaS`, `Luxury Gold`, `Nordic Botanical`, ...) và bộ nén ảnh **WebP** tự động.
+- **Digital Menu & QR Code Menu**:
+  - Thực đơn điện tử tối ưu di động (`/menu/<slug>`), hỗ trợ biến thể Size/Topping/phụ thu, tạo mã QR theo chi nhánh/bàn tải **PNG/SVG**, và tự động gắn thẻ Open Graph động khi chia sẻ Zalo/Facebook.
+- **Quản lý Đơn hàng & Thông báo Telegram / Webhook**:
+  - Theo dõi trạng thái đơn (`Mới → Đang xử lý → Hoàn tất`), lọc theo dự án, xuất **CSV chuẩn Excel tiếng Việt**, và gửi cảnh báo tức thời qua **Telegram Bot / Webhook** khi có đơn mới hoặc khách duyệt mẫu.
+- **Phần mềm PC Windows & Agency CRM Nhận Dự án (v2.2)**:
+  - Đóng gói chạy trực tiếp trên Windows PC với [release/SpecPageStudio.exe](release/SpecPageStudio.exe) (tải gói [SpecPageStudio-Windows-PC.zip](public/downloads/SpecPageStudio-Windows-PC.zip)) hoặc build bộ cài Electron độc lập (`npm run desktop:dist` -> Setup `.exe` & Portable `.exe`).
+  - **Quản lý nhận dự án cho khách**: Lưu SĐT/Zalo, tên miền dự kiến, giá gói thiết kế, tình trạng đặt cọc, hạn bàn giao, thống kê doanh thu và **Xuất Báo giá HTML/PDF** chỉ với 1 chạm.
+  - **16 loại Website ngành nghề chuyên biệt**: Doanh nghiệp, Bất động sản, Nha khoa/Thẩm mỹ, Giáo dục/Khóa học, Shop Thời trang/Mỹ phẩm, Kiến trúc/Nội thất, Sự kiện/Hội thảo, Nhà hàng, Café, Trà sữa, Tiệm bánh, Dịch vụ, Portfolio, Creator Store...
+- **AI Kiến trúc sư Website & Cấu hình Key ngay trong phần mềm**:
+  - Nhập **Google Gemini API Key**, **OpenAI / OpenRouter / Groq** hoặc **Ollama Local Offline** (`http://127.0.0.1:11434/v1`) trực tiếp trong **AI → Cài đặt** (không cần sửa file `.env`).
+  - Dán yêu cầu thô của khách hàng -> AI tự chọn mẫu ngành nghề, phối màu và viết toàn bộ nội dung trang web hoàn chỉnh (`Tạo Web`), kèm Bộ nhớ thương hiệu (`Brand Memory`) và kiểm lỗi CRO/WCAG/SEO.
 - **Quy trình cho khách hàng thật**:
   - Quản lý nhiều dự án khách hàng (`Nháp → Chờ khách duyệt → Đã duyệt → Đã xuất bản`), gửi link `/?mode=review&slug=<slug>` để khách xem bản Desktop/Mobile và gửi góp ý trực tiếp.
 

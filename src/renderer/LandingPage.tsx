@@ -15,11 +15,14 @@ import { FeaturesSection } from './sections/FeaturesSection';
 import { FooterSection } from './sections/FooterSection';
 import { GallerySection } from './sections/GallerySection';
 import { HeroSection } from './sections/HeroSection';
+import { LogosSection } from './sections/LogosSection';
 import { NavbarSection } from './sections/NavbarSection';
 import { PricingSection } from './sections/PricingSection';
+import { ProcessSection } from './sections/ProcessSection';
 import { ProductsSection, type OrderDraft } from './sections/ProductsSection';
 import { StatsSection } from './sections/StatsSection';
 import { TestimonialsSection } from './sections/TestimonialsSection';
+import { VideoSection } from './sections/VideoSection';
 
 export interface StudioEditorProps {
   selectedSectionId: string | null;
@@ -101,6 +104,8 @@ export function LandingPage({
         return <NavbarSection section={section} isStudio={isStudio} />;
       case 'hero':
         return <HeroSection section={section} isStudio={isStudio} />;
+      case 'logos':
+        return <LogosSection section={section} isStudio={isStudio} />;
       case 'stats':
         return <StatsSection section={section} />;
       case 'about':
@@ -117,6 +122,10 @@ export function LandingPage({
         return <GallerySection section={section} />;
       case 'features':
         return <FeaturesSection section={section} />;
+      case 'process':
+        return <ProcessSection section={section} isStudio={isStudio} />;
+      case 'video':
+        return <VideoSection section={section} isStudio={isStudio} />;
       case 'pricing':
         return (
           <PricingSection
@@ -154,12 +163,17 @@ export function LandingPage({
           section.style.maxWidth && section.style.maxWidth !== 'standard'
             ? `lp-width-${section.style.maxWidth}`
             : '';
+        const patternClass =
+          section.style.backgroundPattern && section.style.backgroundPattern !== 'none'
+            ? `lp-pattern-${section.style.backgroundPattern}`
+            : '';
+        const wrapClasses = [widthClass, patternClass].filter(Boolean).join(' ');
         const overrideStyle = buildSectionOverrideStyle(section);
         const isAiHighlighted = editorProps?.previewHighlightSectionId === section.id;
 
         if (!editorProps) {
           return (
-            <div key={section.id} className={widthClass || undefined} style={overrideStyle}>
+            <div key={section.id} className={wrapClasses || undefined} style={overrideStyle}>
               {content}
             </div>
           );
@@ -174,6 +188,7 @@ export function LandingPage({
             className={[
               'lp-editor-wrap',
               widthClass,
+              patternClass,
               isSelected ? 'is-selected' : '',
               isAiHighlighted ? 'lp-ai-preview-highlight' : '',
             ]

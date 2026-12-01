@@ -28,6 +28,13 @@ export const SECTION_CATALOG: SectionCatalogItem[] = [
     icon: 'sparkles',
   },
   {
+    type: 'logos',
+    label: 'Đối tác & Báo chí',
+    description: 'Dải logo khách hàng, thương hiệu đồng hành tăng uy tín',
+    category: 'Giới thiệu',
+    icon: 'award',
+  },
+  {
     type: 'stats',
     label: 'Chỉ số Nổi bật',
     description: 'Dải số liệu uy tín (khách hàng, kinh nghiệm, đánh giá)',
@@ -61,6 +68,20 @@ export const SECTION_CATALOG: SectionCatalogItem[] = [
     description: 'Trình bày giá trị cốt lõi hoặc quy trình làm việc',
     category: 'Giới thiệu',
     icon: 'zap',
+  },
+  {
+    type: 'process',
+    label: 'Quy trình thực hiện',
+    description: 'Các bước làm việc, đặt hàng hoặc lộ trình 01 → 04',
+    category: 'Giới thiệu',
+    icon: 'layers',
+  },
+  {
+    type: 'video',
+    label: 'Video Giới thiệu / Demo',
+    description: 'Nhúng YouTube, Vimeo hoặc Video sản phẩm trực quan',
+    category: 'Giới thiệu',
+    icon: 'play',
   },
   {
     type: 'pricing',
@@ -153,6 +174,95 @@ export function createDefaultSection(type: SectionType): LandingSection {
         imageUrl: PLACEHOLDER_ART.heroCreator,
         imageCaption: 'Giao diện tối ưu chuyển đổi trên mọi thiết bị',
         trustChips: ['Giao hàng / kích hoạt tức thì', 'Hỗ trợ 1-1 tận tâm', 'Hoàn tiền trong 7 ngày'],
+      };
+    case 'logos':
+      return {
+        id,
+        type: 'logos',
+        visible: true,
+        anchorId: 'partners',
+        style: { surface: 'alt', padding: 'compact', align: 'center' },
+        variant: 'strip',
+        badge: 'Đối tác & Khách hàng',
+        title: 'Được tin tưởng bởi hơn 50+ thương hiệu & doanh nghiệp',
+        subtitle: 'Đồng hành cùng các cửa hàng, startup và đội ngũ phát triển trên toàn quốc.',
+        items: [
+          { id: generateId('lg'), name: 'Mộc Studio', badge: 'Design Partner' },
+          { id: generateId('lg'), name: 'Lá Xanh Coffee', badge: 'F&B Chain' },
+          { id: generateId('lg'), name: 'NovaTech VN', badge: 'SaaS' },
+          { id: generateId('lg'), name: 'An Tâm Clinic', badge: 'Healthcare' },
+          { id: generateId('lg'), name: 'Khai Minh Edu', badge: 'Education' },
+        ],
+      };
+    case 'process':
+      return {
+        id,
+        type: 'process',
+        visible: true,
+        anchorId: 'process',
+        style: { surface: 'default', padding: 'normal', align: 'center' },
+        variant: 'steps-grid',
+        badge: 'Quy trình làm việc',
+        title: 'Chỉ 4 bước tinh gọn để bắt đầu ngay hôm nay',
+        subtitle: 'Minh bạch tiến độ, tối ưu chi phí và bàn giao đúng hẹn.',
+        ctaLabel: 'Đặt lịch tư vấn ngay',
+        ctaHref: '#contact',
+        items: [
+          {
+            id: generateId('pr'),
+            stepNumber: '01',
+            title: 'Tiếp nhận nhu cầu',
+            description: 'Lắng nghe mục tiêu kinh doanh, khách hàng mục tiêu và phong cách bạn mong muốn.',
+            duration: '30 phút',
+            icon: 'message-circle',
+          },
+          {
+            id: generateId('pr'),
+            stepNumber: '02',
+            title: 'Thiết kế & Lên nội dung',
+            description: 'Xây dựng bố cục chuẩn chuyển đổi, tối ưu hình ảnh và thông điệp bán hàng.',
+            duration: '1–2 ngày',
+            icon: 'palette',
+          },
+          {
+            id: generateId('pr'),
+            stepNumber: '03',
+            title: 'Duyệt mẫu trực tiếp',
+            description: 'Gửi link xem thử trên điện thoại & máy tính để bạn góp ý chỉnh sửa chi tiết.',
+            duration: 'Trong ngày',
+            icon: 'sparkles',
+          },
+          {
+            id: generateId('pr'),
+            stepNumber: '04',
+            title: 'Xuất bản & Vận hành',
+            description: 'Bàn giao trang chính thức, cấu hình SEO và hướng dẫn theo dõi đơn hàng.',
+            duration: 'Trọn đời',
+            icon: 'rocket',
+          },
+        ],
+      };
+    case 'video':
+      return {
+        id,
+        type: 'video',
+        visible: true,
+        anchorId: 'video',
+        style: { surface: 'alt', padding: 'normal', align: 'center' },
+        variant: 'split',
+        badge: 'Trải nghiệm thực tế',
+        title: 'Xem cận cảnh sản phẩm & không gian hoạt động',
+        subtitle: 'Một đoạn video ngắn giúp khách hàng tin tưởng và ra quyết định nhanh hơn gấp 2 lần.',
+        videoUrl: '',
+        posterUrl: PLACEHOLDER_ART.heroProduct,
+        caption: 'Dán link YouTube, Vimeo hoặc file MP4 ở bảng chỉnh sửa bên phải',
+        highlights: [
+          'Hỗ trợ phát mượt trên cả iPhone & Android',
+          'Tự động chuyển sang chế độ riêng tư YouTube NoCookie',
+          'Hiển thị Poster sắc nét trước khi khách bấm phát',
+        ],
+        primaryCtaLabel: 'Nhận tư vấn chi tiết',
+        primaryCtaHref: '#contact',
       };
     case 'stats':
       return {

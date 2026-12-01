@@ -9,10 +9,11 @@ import type {
   StatsSection,
 } from '../types/spec';
 
-export type AiProviderMode = 'local' | 'gemini' | 'openai';
+export type AiProviderMode = 'local' | 'gemini' | 'openai' | 'ollama';
 
 export type AiCopyTask =
   | 'holistic_audit'
+  | 'generate_full_site'
   | 'website_copy'
   | 'product_desc'
   | 'menu_item_desc'
@@ -27,6 +28,82 @@ export interface AiServerStatus {
   configured: boolean;
   provider: AiProviderMode;
   model: string;
+}
+
+export interface AiSettingsConfig {
+  enabled: boolean;
+  provider: 'gemini' | 'openai' | 'ollama' | 'env';
+  model: string;
+  baseUrl: string;
+  apiKeyMasked?: string;
+  hasApiKey?: boolean;
+  envConfigured?: boolean;
+  envProvider?: string;
+  envModel?: string;
+}
+
+export interface AiSiteBlueprint {
+  recommendedTemplateId: string;
+  recommendedPresetId?: string;
+  brandProfile?: Partial<BrandProfile>;
+  meta?: {
+    title?: string;
+    description?: string;
+  };
+  hero?: {
+    badge?: string;
+    headline?: string;
+    highlightText?: string;
+    subheadline?: string;
+    primaryCtaLabel?: string;
+    secondaryCtaLabel?: string;
+    trustChips?: string[];
+  };
+  stats?: Array<{ value: string; label: string; note?: string }>;
+  features?: {
+    title?: string;
+    subtitle?: string;
+    items?: Array<{ icon?: string; title: string; description: string }>;
+  };
+  process?: {
+    title?: string;
+    subtitle?: string;
+    items?: Array<{ stepNumber?: string; title: string; description: string; duration?: string }>;
+  };
+  products?: {
+    title?: string;
+    subtitle?: string;
+    items?: Array<{ name: string; price?: string; badge?: string; description?: string }>;
+  };
+  pricing?: {
+    title?: string;
+    subtitle?: string;
+    tiers?: Array<{
+      name: string;
+      price: string;
+      period?: string;
+      description?: string;
+      features?: string[];
+      highlighted?: boolean;
+    }>;
+  };
+  faq?: Array<{ question: string; answer: string }>;
+  contact?: {
+    title?: string;
+    subtitle?: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+  };
+}
+
+export interface AiFullSiteResult {
+  ok: boolean;
+  providerUsed: AiProviderMode;
+  modelUsed: string;
+  text: string;
+  blueprint?: AiSiteBlueprint;
+  warning?: string;
 }
 
 export interface BrandProfile {

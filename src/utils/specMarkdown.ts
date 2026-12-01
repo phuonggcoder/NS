@@ -9,6 +9,8 @@ function describeSection(section: LandingSection, index: number): string {
       return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Thương hiệu**: ${section.logoEmoji} ${section.logoText}\n- **Liên kết (${section.links.length})**: ${section.links.map((l) => `[${l.label}](${l.href})`).join(', ')}\n- **CTA**: ${section.ctaLabel} → ${section.ctaHref}`;
     case 'hero':
       return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Badge**: ${section.badge}\n- **Tiêu đề chính**: ${section.headline} **${section.highlightText}**\n- **Mô tả**: ${section.subheadline}\n- **CTA Chính / Phụ**: ${section.primaryCtaLabel} | ${section.secondaryCtaLabel}`;
+    case 'logos':
+      return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Tiêu đề**: ${section.title}\n- **Đối tác (${section.items.length})**: ${section.items.map((i) => i.name).join(', ')}`;
     case 'stats':
       return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Chỉ số**: ${section.items.map((i) => `**${i.value}** (${i.label})`).join(' · ')}`;
     case 'about':
@@ -19,6 +21,10 @@ function describeSection(section: LandingSection, index: number): string {
       return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Tiêu đề**: ${section.title}\n- **Hình ảnh / Dự án (${section.items.length})**: ${section.items.map((g) => `${g.title} (${g.category})`).join(', ')}`;
     case 'features':
       return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Tiêu đề**: ${section.title}\n- **Tính năng (${section.items.length})**: ${section.items.map((f) => f.title).join(', ')}`;
+    case 'process':
+      return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Tiêu đề**: ${section.title}\n- **Các bước (${section.items.length})**: ${section.items.map((s) => `${s.stepNumber} ${s.title}`).join(' → ')}`;
+    case 'video':
+      return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Tiêu đề**: ${section.title}\n- **Video URL**: ${section.videoUrl || '(chưa gắn)'}`;
     case 'pricing':
       return `${common}\n- **Kiểu**: \`${section.variant}\`\n- **Tiêu đề**: ${section.title}\n- **Các gói (${section.tiers.length})**: ${section.tiers.map((t) => `${t.name} (${t.price}${t.period})`).join(', ')}`;
     case 'testimonials':

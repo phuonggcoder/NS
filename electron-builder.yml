@@ -1,0 +1,32 @@
+appId: vn.specpage.studio
+productName: SpecPage Studio
+copyright: Copyright © 2026 SpecPage Studio
+directories:
+  output: dist-desktop
+  buildResources: build
+files:
+  - dist/**/*
+  - public/**/*
+  - electron/**/*
+  - server*.mjs
+  - package.json
+  - build/icon.ico
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SpecPage Studio
+  artifactName: SpecPage-Studio-Setup-${version}-x64.${ext}
+portable:
+  artifactName: SpecPage-Studio-Portable-${version}-x64.${ext}

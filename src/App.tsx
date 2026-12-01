@@ -1,10 +1,6 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { getTemplateSpec } from './data/templates';
 import { LandingPage } from './renderer/LandingPage';
-import { DigitalMenuPage } from './renderer/menu/DigitalMenuPage';
-import { AuthGate } from './studio/AuthGate';
-import { ClientReviewBar } from './studio/ClientReviewBar';
-import { StudioApp } from './studio/StudioApp';
 import type {
   ClientFeedbackItem,
   DigitalMenuConfig,
@@ -14,6 +10,19 @@ import type {
 import { trackAnalyticsEvent } from './utils/analytics';
 import { readLocalSpecReadOnly } from './utils/projects';
 import { saveLead, saveOrder } from './utils/storage';
+
+const DigitalMenuPage = lazy(() =>
+  import('./renderer/menu/DigitalMenuPage').then((m) => ({ default: m.DigitalMenuPage }))
+);
+const AuthGate = lazy(() =>
+  import('./studio/AuthGate').then((m) => ({ default: m.AuthGate }))
+);
+const ClientReviewBar = lazy(() =>
+  import('./studio/ClientReviewBar').then((m) => ({ default: m.ClientReviewBar }))
+);
+const StudioApp = lazy(() =>
+  import('./studio/StudioApp').then((m) => ({ default: m.StudioApp }))
+);
 
 function isValidSpec(candidate: unknown): candidate is LandingPageSpec {
   if (!candidate || typeof candidate !== 'object') return false;
@@ -274,20 +283,37 @@ export function App() {
 
     const resolvedSlug = slugParam || 'du-an-mau';
     return (
-      <DigitalMenuPage
-        menu={menuData}
-        clientSlug={resolvedSlug}
-        branch={branchParam}
-        table={tableParam}
-        onItemOpened={(item) =>
-          trackAnalyticsEvent({
-            slug: resolvedSlug,
-            event: 'menu_item_view',
-            itemId: item.id,
-            itemName: item.name,
-          })
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: '100vh',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontFamily: "'Be Vietnam Pro', sans-serif",
+              color: '#475569',
+            }}
+          >
+            Đang tải thực đơn điện tử...
+          </div>
         }
-      />
+      >
+        <DigitalMenuPage
+          menu={menuData}
+          clientSlug={resolvedSlug}
+          branch={branchParam}
+          table={tableParam}
+          onItemOpened={(item) =>
+            trackAnalyticsEvent({
+              slug: resolvedSlug,
+              event: 'menu_item_view',
+              itemId: item.id,
+              itemName: item.name,
+            })
+          }
+        />
+      </Suspense>
     );
   }
 
@@ -387,16 +413,18 @@ export function App() {
         )}
 
         {isReviewMode && (
-          <ClientReviewBar
-            clientSlug={slugParam || 'du-an-mau'}
-            reviewToken={reviewTokenParam || undefined}
-            projectTitle={reviewMeta.projectTitle}
-            projectStatus={reviewMeta.status}
-            feedbackHistory={reviewMeta.feedbackHistory}
-            sections={liveSpec.sections}
-            viewport={reviewViewport}
-            onChangeViewport={setReviewViewport}
-          />
+          <Suspense fallback={null}>
+            <ClientReviewBar
+              clientSlug={slugParam || 'du-an-mau'}
+              reviewToken={reviewTokenParam || undefined}
+              projectTitle={reviewMeta.projectTitle}
+              projectStatus={reviewMeta.status}
+              feedbackHistory={reviewMeta.feedbackHistory}
+              sections={liveSpec.sections}
+              viewport={reviewViewport}
+              onChangeViewport={setReviewViewport}
+            />
+          </Suspense>
         )}
 
         {isLiveMode && fromStudio && (
@@ -426,11 +454,31 @@ export function App() {
   }
 
   return (
-    <AuthGate>
-      {({ authStatus, onLoggedOut }) => (
-        <StudioApp authStatus={authStatus} onLoggedOut={onLoggedOut} />
-      )}
-    </AuthGate>
+    <Suspense
+      fallback={
+        <div
+          style={{
+            minHeight: '100vh',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: '#f1f4f9',
+            color: '#475569',
+            fontFamily: "'Be Vietnam Pro', sans-serif",
+            fontSize: 14,
+            fontWeight: 600,
+          }}
+        >
+          Đang khởi động SpecPage Studio...
+        </div>
+      }
+    >
+      <AuthGate>
+        {({ authStatus, onLoggedOut }) => (
+          <StudioApp authStatus={authStatus} onLoggedOut={onLoggedOut} />
+        )}
+      </AuthGate>
+    </Suspense>
   );
 }
 

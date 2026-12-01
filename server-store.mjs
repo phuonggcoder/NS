@@ -8,7 +8,32 @@ export const KV_KEYS = {
   ORDERS: 'orders',
   FEEDBACK: 'feedback',
   SITES_INDEX: 'sites_index',
+  NOTIFICATIONS: 'settings:notifications',
+  AI_SETTINGS: 'settings:ai',
 };
+
+const keyLocks = new Map();
+
+export async function withKeyLock(key, fn) {
+  const lockKey = String(key || '__default__');
+  const prev = keyLocks.get(lockKey) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => current);
+  keyLocks.set(lockKey, chained);
+
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (keyLocks.get(lockKey) === chained) {
+      keyLocks.delete(lockKey);
+    }
+  }
+}
 
 export function getVersionsKey(projectIdOrSlug) {
   const cleaned = String(projectIdOrSlug || 'default')

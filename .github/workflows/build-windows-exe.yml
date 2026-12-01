@@ -1,0 +1,35 @@
+name: Build Windows Desktop Installer (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets & desktop icon
+        run: npm run build && node scripts/generate-win-icon.mjs
+
+      - name: Package Windows NSIS & Portable .exe
+        run: npm run desktop:dist
+
+      - name: Upload Windows Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpecPage-Studio-Windows-Installer
+          path: dist-desktop/*.exe

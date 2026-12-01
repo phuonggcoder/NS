@@ -1,0 +1,19 @@
+============================================================
+SPECPAGE STUDIO PC (WINDOWS) — HƯỚNG DẪN SỬ DỤNG NHANH
+============================================================
+
+1. Khởi chạy phần mềm trên Windows PC:
+   - Mở file `SpecPageStudio.exe` (trong thư mục `release\` cùng thư mục dự án, hoặc giải nén gói `SpecPageStudio-Windows-PC.zip` vào thư mục gốc dự án rồi bấm đúp `SpecPageStudio.exe`).
+   - Dữ liệu tất cả dự án khách hàng, đơn hàng và lịch sử phiên bản được tự động lưu bền vững tại:
+     `%LocalAppData%\SpecPageStudio\`
+
+2. Cấu hình AI trực tiếp trong phần mềm:
+   - Mở Studio -> bấm nút **AI** trên thanh công cụ -> chọn tab **Cài đặt**.
+   - Chọn **Google Gemini** (nhập API Key từ Google AI Studio), **OpenAI / OpenRouter / Groq**, hoặc chọn **Ollama Local Offline** (`http://127.0.0.1:11434/v1`) để chạy AI miễn phí hoàn toàn trên PC.
+   - Chuyển sang tab **Tạo Web**, dán mô tả yêu cầu của khách -> bấm **Thiết kế Website hoàn chỉnh bằng AI**.
+
+3. Đóng gói file cài đặt Windows độc lập (Setup .exe / Portable .exe):
+   - Cài đặt Node.js 22+ và chạy:
+     `npm install`
+     `npm run desktop:dist`
+   - File `SpecPage-Studio-Setup-2.2.0-x64.exe` và `SpecPage-Studio-Portable-2.2.0-x64.exe` sẽ được tạo trong `dist-desktop\`.

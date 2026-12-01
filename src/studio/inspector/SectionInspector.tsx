@@ -6,10 +6,16 @@ import type {
   LandingSection,
   SectionMaxWidth,
   SectionPadding,
+  SectionPattern,
   SectionSurface,
 } from '../../types/spec';
 import { pickReadableText } from '../../utils/contrast';
 import { generateId } from '../../utils/storage';
+import {
+  LogosSectionInspector,
+  ProcessSectionInspector,
+  VideoSectionInspector,
+} from './ExtendedSectionInspectors';
 import {
   ImageField,
   StringListEditor,
@@ -1881,6 +1887,30 @@ export function SectionInspector({
             )}
           </>
         );
+      case 'logos':
+        return (
+          <LogosSectionInspector
+            section={section}
+            onFocusField={onFocusField}
+            onUpdateSection={onUpdateSection}
+          />
+        );
+      case 'process':
+        return (
+          <ProcessSectionInspector
+            section={section}
+            onFocusField={onFocusField}
+            onUpdateSection={onUpdateSection}
+          />
+        );
+      case 'video':
+        return (
+          <VideoSectionInspector
+            section={section}
+            onFocusField={onFocusField}
+            onUpdateSection={onUpdateSection}
+          />
+        );
     }
   };
 
@@ -1984,6 +2014,17 @@ export function SectionInspector({
               { value: 'wide', label: 'Rộng' },
             ]}
             onChange={(maxWidth) => updateStyle({ maxWidth })}
+          />
+          <VariantSelector<SectionPattern>
+            label="Họa tiết nền trang trí"
+            value={section.style.backgroundPattern ?? 'none'}
+            options={[
+              { value: 'none', label: 'Trơn' },
+              { value: 'dots', label: 'Chấm bi' },
+              { value: 'grid', label: 'Lưới mảnh' },
+              { value: 'mesh', label: 'Ánh sáng' },
+            ]}
+            onChange={(backgroundPattern) => updateStyle({ backgroundPattern })}
           />
           <div className="st-subcard">
             <div className="st-subcard-head">

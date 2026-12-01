@@ -143,6 +143,31 @@ export async function saveProjectsToServer(
   }
 }
 
+export async function patchProjectOnServer(
+  project: ClientProject,
+  activeProjectId: string
+): Promise<{ ok: boolean; unauthorized?: boolean; storageMode?: StorageMode }> {
+  try {
+    const res = await fetch('/api/projects', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project, activeProjectId }),
+    });
+    if (res.status === 401) {
+      return { ok: false, unauthorized: true };
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { ok: false };
+    }
+    const data = (await res.json()) as { ok?: boolean; storageMode?: StorageMode };
+    return { ok: Boolean(data.ok), storageMode: data.storageMode };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function clearOrdersOnServer(): Promise<void> {
   try {
     await fetch('/api/orders', { method: 'DELETE', credentials: 'same-origin' });

@@ -6,10 +6,13 @@ import {
   CheckCheck,
   Copy,
   Eye,
+  KeyRound,
+  LayoutTemplate,
   PenLine,
   Plus,
   Save,
   SearchCheck,
+  Send,
   Sparkles,
   Trash2,
   Wand2,
@@ -19,31 +22,43 @@ import type {
   AiBrandMemory,
   AiCopyResult,
   AiCopyTask,
+  AiFullSiteResult,
   AiHolisticRecommendation,
   AiServerStatus,
+  AiSettingsConfig,
   AiSuggestion,
   AutoFillBlockKey,
   AutoFillResult,
   SuggestionCategory,
 } from '../ai/aiTypes';
 import {
+  applyBlueprintToTemplateSpec,
   fetchAiMemory,
   fetchAiServerStatus,
+  fetchAiSettings,
   generateAiCopy,
+  generateFullSiteWithAi,
   runAudit,
   runAutoFill,
   runHolisticAiAudit,
   saveAiMemory,
+  saveAiSettingsOnServer,
   submitAiFeedback,
+  testAiSettingsOnServer,
 } from '../ai/llmClient';
 import { applyAutoFillSelection, SAMPLE_BRIEFS } from '../ai/localAutoFill';
+import { STARTER_TEMPLATES } from '../data/templates';
 import type { LandingPageSpec } from '../types/spec';
 import { cloneSpec } from '../utils/storage';
+
+export type AiTab = 'builder' | 'optimize' | 'copywriter' | 'autofill' | 'memory';
 
 interface AiAssistantPanelProps {
   spec: LandingPageSpec;
   projectId?: string;
   projectSlug?: string;
+  initialBrief?: string;
+  initialTab?: AiTab;
   isPreviewing: boolean;
   previewLabel?: string;
   onStartPreview: (previewSpec: LandingPageSpec, label: string, highlightSectionId?: string) => void;
@@ -53,8 +68,6 @@ interface AiAssistantPanelProps {
   suggestions: AiSuggestion[];
   onSetSuggestions: (next: AiSuggestion[]) => void;
 }
-
-type AiTab = 'optimize' | 'copywriter' | 'autofill' | 'memory';
 
 const COPY_TASKS: { key: AiCopyTask; label: string }[] = [
   { key: 'website_copy', label: 'Nội dung Website' },
@@ -85,6 +98,33 @@ const CATEGORY_LABELS: { key: 'all' | SuggestionCategory; label: string }[] = [
   { key: 'contrast', label: 'Màu sắc' },
   { key: 'layout', label: 'Bố cục' },
   { key: 'seo', label: 'Nội dung & SEO' },
+];
+
+const AGENCY_BRIEF_SAMPLES: { label: string; websiteType: string; brief: string }[] = [
+  {
+    label: 'Nha khoa',
+    websiteType: 'clinic-spa',
+    brief:
+      'Nha khoa Quốc tế Hạnh Phúc — Quận 1 TP.HCM\nHotline: 0908 555 222\nDịch vụ chính: Niềng răng trong suốt, Dán sứ Veneer, Cấy ghép Implant.\nƯu đãi: Miễn phí chụp CT 3D, trả góp 0% lãi suất, bảo hành chính hãng 15 năm.',
+  },
+  {
+    label: 'Bất động sản',
+    websiteType: 'real-estate',
+    brief:
+      'The Emerald Riverside — Căn hộ cao cấp ven sông Thủ Đức\nGiá từ 3.9 tỷ/căn 2PN. Thanh toán 15% ký HĐMB, ngân hàng hỗ trợ 0% lãi suất 24 tháng.\nHotline PKD: 0909 888 666.',
+  },
+  {
+    label: 'Khóa học IELTS',
+    websiteType: 'education-course',
+    brief:
+      'Keystone English — Luyện thi IELTS cam kết đầu ra 7.0+ bằng hợp đồng.\nLớp nhỏ tối đa 10 học viên, giảng viên 8.5 IELTS kèm sửa bài Writing & Speaking 1-1.\nSĐT tư vấn: 0933 444 888.',
+  },
+  {
+    label: 'Shop Mỹ phẩm',
+    websiteType: 'ecommerce-fashion',
+    brief:
+      'Lụa & Nắng Atelier — Thời trang Linen thiết kế & Mỹ phẩm thiên nhiên.\nKiểm hàng trước khi thanh toán, đổi size miễn phí 7 ngày, Freeship đơn từ 599k.\nZalo: 0977 222 333.',
+  },
 ];
 
 function applyRecommendationToSpec(
@@ -119,7 +159,15 @@ function applyRecommendationToSpec(
       if (rec.targetField === 'primaryLabel') targetSec.primaryLabel = cleanVal;
       else if (rec.targetField === 'title') targetSec.title = cleanVal;
       else targetSec.subtitle = cleanVal;
-    } else if (targetSec.type === 'products') {
+    } else if (
+      targetSec.type === 'products' ||
+      targetSec.type === 'features' ||
+      targetSec.type === 'process' ||
+      targetSec.type === 'pricing' ||
+      targetSec.type === 'faq' ||
+      targetSec.type === 'logos' ||
+      targetSec.type === 'video'
+    ) {
       if (rec.targetField === 'title') targetSec.title = cleanVal;
       else targetSec.subtitle = cleanVal;
     }
@@ -131,6 +179,8 @@ export function AiAssistantPanel({
   spec,
   projectId = 'default',
   projectSlug = 'du-an-mau',
+  initialBrief = '',
+  initialTab,
   isPreviewing,
   previewLabel,
   onStartPreview,
@@ -140,12 +190,30 @@ export function AiAssistantPanel({
   suggestions,
   onSetSuggestions,
 }: AiAssistantPanelProps) {
-  const [tab, setTab] = useState<AiTab>('optimize');
+  const [tab, setTab] = useState<AiTab>(initialTab || 'builder');
   const [serverStatus, setServerStatus] = useState<AiServerStatus>({
     configured: false,
     provider: 'local',
     model: 'specpage-local-vi-v2',
   });
+
+  // AI Full Site Architect state
+  const [builderBrief, setBuilderBrief] = useState(initialBrief);
+  const [builderWebsiteType, setBuilderWebsiteType] = useState('auto');
+  const [buildingSite, setBuildingSite] = useState(false);
+  const [fullSiteResult, setFullSiteResult] = useState<AiFullSiteResult | null>(null);
+
+  // AI Provider Settings state
+  const [aiSettings, setAiSettings] = useState<AiSettingsConfig>({
+    enabled: false,
+    provider: 'gemini',
+    model: 'gemini-2.5-flash',
+    baseUrl: '',
+  });
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [savingAiCfg, setSavingAiCfg] = useState(false);
+  const [testingAiCfg, setTestingAiCfg] = useState(false);
+  const [aiCfgNotice, setAiCfgNotice] = useState<string | null>(null);
 
   // Holistic AI Audit & Optimize state
   const [holisticLoading, setHolisticLoading] = useState(false);
@@ -208,8 +276,79 @@ export function AiAssistantPanel({
 
   useEffect(() => {
     void fetchAiServerStatus().then(setServerStatus);
+    void fetchAiSettings().then((cfg) => {
+      if (cfg) setAiSettings(cfg);
+    });
     void loadMemory();
   }, [loadMemory]);
+
+  useEffect(() => {
+    if (initialBrief && !builderBrief) {
+      setBuilderBrief(initialBrief);
+    }
+  }, [initialBrief, builderBrief]);
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab]);
+
+  const handleGenerateFullSite = async () => {
+    if (!builderBrief.trim()) return;
+    setBuildingSite(true);
+    try {
+      const res = await generateFullSiteWithAi({
+        brief: builderBrief,
+        websiteType: builderWebsiteType,
+        brandName: spec.meta.title.split('—')[0]?.trim(),
+        projectId,
+        slug: projectSlug,
+      });
+      setFullSiteResult(res);
+    } finally {
+      setBuildingSite(false);
+    }
+  };
+
+  const handleSaveAiSettings = async () => {
+    setSavingAiCfg(true);
+    setAiCfgNotice(null);
+    try {
+      const res = await saveAiSettingsOnServer({
+        ...aiSettings,
+        ...(apiKeyInput.trim() ? { apiKey: apiKeyInput.trim() } : {}),
+      });
+      if (res.ok && res.settings) {
+        setAiSettings(res.settings);
+        setApiKeyInput('');
+        setAiCfgNotice('Đã lưu cấu hình AI an toàn! Bấm "Kiểm tra kết nối" để xác nhận.');
+        void fetchAiServerStatus().then(setServerStatus);
+      } else {
+        setAiCfgNotice(res.error || 'Không thể lưu cấu hình AI.');
+      }
+    } finally {
+      setSavingAiCfg(false);
+    }
+  };
+
+  const handleTestAiSettings = async () => {
+    setTestingAiCfg(true);
+    setAiCfgNotice(null);
+    try {
+      const res = await testAiSettingsOnServer();
+      if (res.ok) {
+        setAiCfgNotice(
+          `✅ Kết nối ${String(res.provider || '').toUpperCase()} (${res.modelUsed}) thành công (${res.latencyMs}ms)!`
+        );
+        void fetchAiServerStatus().then(setServerStatus);
+      } else {
+        setAiCfgNotice(`❌ ${res.error || 'Kết nối AI chưa thành công.'}`);
+      }
+    } finally {
+      setTestingAiCfg(false);
+    }
+  };
 
   const recordFeedback = async (payload: Parameters<typeof submitAiFeedback>[0]) => {
     const res = await submitAiFeedback(payload);
@@ -421,7 +560,15 @@ export function AiAssistantPanel({
         </button>
       </div>
 
-      <div className="st-panel-tabs" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+      <div className="st-panel-tabs" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+        <button
+          type="button"
+          className={`st-tab-btn ${tab === 'builder' ? 'is-active' : ''}`}
+          onClick={() => setTab('builder')}
+        >
+          <LayoutTemplate size={12} />
+          <span>Tạo Web</span>
+        </button>
         <button
           type="button"
           className={`st-tab-btn ${tab === 'optimize' ? 'is-active' : ''}`}
@@ -452,7 +599,7 @@ export function AiAssistantPanel({
           onClick={() => setTab('memory')}
         >
           <Brain size={12} />
-          <span>Trí nhớ</span>
+          <span>Cài đặt</span>
         </button>
       </div>
 
@@ -471,6 +618,142 @@ export function AiAssistantPanel({
             }}
           >
             🧠 {learningToast}
+          </div>
+        )}
+
+        {tab === 'builder' && (
+          <div>
+            <div className="st-group">
+              <div className="st-group-title">✨ AI Kiến trúc sư Website (Từ Brief khách hàng)</div>
+              <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 8px', lineHeight: 1.45 }}>
+                Dán yêu cầu của khách hàng vào đây. AI sẽ chọn đúng mẫu ngành nghề trong 16 loại web, phối màu và viết sẵn toàn bộ nội dung trang.
+              </p>
+
+              <div className="st-field">
+                <label className="st-label">Loại Website mục tiêu</label>
+                <select
+                  className="st-select"
+                  value={builderWebsiteType}
+                  onChange={(e) => setBuilderWebsiteType(e.target.value)}
+                >
+                  <option value="auto">Tự động nhận diện theo mô tả khách</option>
+                  {STARTER_TEMPLATES.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
+                {AGENCY_BRIEF_SAMPLES.map((sample) => (
+                  <button
+                    key={sample.label}
+                    type="button"
+                    className="st-btn st-btn-sm"
+                    style={{ fontSize: 11, padding: '4px 8px' }}
+                    onClick={() => {
+                      setBuilderWebsiteType(sample.websiteType);
+                      setBuilderBrief(sample.brief);
+                    }}
+                  >
+                    Mẫu: {sample.label}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                rows={5}
+                className="st-textarea"
+                placeholder="VD: Làm web cho Nha khoa Hạnh Phúc ở Q1, chuyên niềng răng & dán sứ, hotline 0909..., tone sang trọng tin cậy..."
+                value={builderBrief}
+                onChange={(e) => setBuilderBrief(e.target.value)}
+              />
+
+              <button
+                type="button"
+                className="st-btn st-btn-primary"
+                style={{ width: '100%', marginTop: 8 }}
+                disabled={!builderBrief.trim() || buildingSite}
+                onClick={() => void handleGenerateFullSite()}
+              >
+                <Sparkles size={14} />
+                <span>
+                  {buildingSite ? 'AI đang thiết kế trọn bộ Website...' : 'Thiết kế Website hoàn chỉnh bằng AI'}
+                </span>
+              </button>
+
+              {fullSiteResult?.warning && (
+                <div className="st-ai-warn" style={{ marginTop: 8 }}>
+                  {fullSiteResult.warning}
+                </div>
+              )}
+            </div>
+
+            {fullSiteResult?.blueprint && (
+              <div className="st-group">
+                <div className="st-group-title">
+                  Bản thiết kế đề xuất ({fullSiteResult.providerUsed.toUpperCase()})
+                </div>
+                <div className="st-subcard" style={{ display: 'grid', gap: 6, fontSize: 12 }}>
+                  <div>
+                    <strong>Mẫu ngành:</strong>{' '}
+                    <code>{fullSiteResult.blueprint.recommendedTemplateId}</code> ·{' '}
+                    <strong>Theme:</strong>{' '}
+                    <code>{fullSiteResult.blueprint.recommendedPresetId || 'mặc định'}</code>
+                  </div>
+                  <div>
+                    <strong>Tiêu đề SEO:</strong> {fullSiteResult.blueprint.meta?.title}
+                  </div>
+                  <div>
+                    <strong>Hero:</strong> {fullSiteResult.blueprint.hero?.headline}{' '}
+                    {fullSiteResult.blueprint.hero?.highlightText}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="st-btn"
+                    style={{ flex: 1 }}
+                    onClick={() =>
+                      onStartPreview(
+                        applyBlueprintToTemplateSpec(fullSiteResult.blueprint!, spec),
+                        `Xem thử Website AI (${fullSiteResult.blueprint!.recommendedTemplateId})`
+                      )
+                    }
+                  >
+                    <Eye size={14} />
+                    <span>Xem thử</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="st-btn st-btn-primary"
+                    style={{ flex: 1 }}
+                    onClick={async () => {
+                      const bp = fullSiteResult.blueprint!;
+                      const builtSpec = applyBlueprintToTemplateSpec(bp, spec);
+                      onStopPreview();
+                      onApplySpec(builtSpec, 'AI đã dựng xong toàn bộ giao diện & nội dung website!');
+                      if (bp.brandProfile) {
+                        const updatedMem = {
+                          ...memory,
+                          brandProfile: {
+                            ...memory.brandProfile,
+                            ...bp.brandProfile,
+                          },
+                        };
+                        setMemory(updatedMem);
+                        await saveAiMemory(projectId, updatedMem);
+                      }
+                    }}
+                  >
+                    <Check size={14} />
+                    <span>Áp dụng toàn trang</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -911,6 +1194,131 @@ export function AiAssistantPanel({
 
         {tab === 'memory' && (
           <div>
+            <div className="st-group">
+              <div className="st-group-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <KeyRound size={13} />
+                <span>Kết nối Mô hình AI (Gemini / OpenAI / Ollama PC)</span>
+              </div>
+              <div className="st-subcard" style={{ display: 'grid', gap: 8 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={aiSettings.enabled}
+                    onChange={(e) => setAiSettings({ ...aiSettings, enabled: e.target.checked })}
+                  />
+                  <span>Dùng cấu hình AI riêng trong phần mềm</span>
+                </label>
+
+                <div className="st-field" style={{ marginBottom: 0 }}>
+                  <label className="st-label">Nhà cung cấp AI</label>
+                  <select
+                    className="st-select"
+                    value={aiSettings.provider}
+                    onChange={(e) => {
+                      const nextProvider = e.target.value as AiSettingsConfig['provider'];
+                      const defaultModel =
+                        nextProvider === 'gemini'
+                          ? 'gemini-2.5-flash'
+                          : nextProvider === 'ollama'
+                            ? 'qwen2.5:7b'
+                            : 'gpt-4o-mini';
+                      const defaultBase =
+                        nextProvider === 'ollama' ? 'http://127.0.0.1:11434/v1' : '';
+                      setAiSettings({
+                        ...aiSettings,
+                        provider: nextProvider,
+                        model: defaultModel,
+                        baseUrl: defaultBase,
+                      });
+                    }}
+                  >
+                    <option value="gemini">Google Gemini (Miễn phí / AI Studio)</option>
+                    <option value="openai">OpenAI / OpenRouter / Groq / DeepSeek</option>
+                    <option value="ollama">Ollama Local Offline trên Windows PC</option>
+                    <option value="env">Theo biến môi trường Server (.env)</option>
+                  </select>
+                </div>
+
+                {aiSettings.provider !== 'env' && (
+                  <>
+                    <div className="st-field" style={{ marginBottom: 0 }}>
+                      <label className="st-label">Model AI</label>
+                      <input
+                        type="text"
+                        className="st-input"
+                        placeholder="VD: gemini-2.5-flash, gpt-4o-mini, qwen2.5:7b"
+                        value={aiSettings.model}
+                        onChange={(e) => setAiSettings({ ...aiSettings, model: e.target.value })}
+                      />
+                    </div>
+
+                    {aiSettings.provider !== 'ollama' && (
+                      <div className="st-field" style={{ marginBottom: 0 }}>
+                        <label className="st-label">
+                          API Key {aiSettings.hasApiKey ? `(Đã lưu: ${aiSettings.apiKeyMasked})` : ''}
+                        </label>
+                        <input
+                          type="password"
+                          className="st-input"
+                          placeholder={
+                            aiSettings.hasApiKey
+                              ? 'Để trống nếu giữ nguyên Key đang lưu'
+                              : 'Dán API Key (lưu an toàn phía server/PC)...'
+                          }
+                          value={apiKeyInput}
+                          onChange={(e) => setApiKeyInput(e.target.value)}
+                        />
+                      </div>
+                    )}
+
+                    {(aiSettings.provider === 'openai' || aiSettings.provider === 'ollama') && (
+                      <div className="st-field" style={{ marginBottom: 0 }}>
+                        <label className="st-label">Base URL</label>
+                        <input
+                          type="url"
+                          className="st-input"
+                          placeholder={
+                            aiSettings.provider === 'ollama'
+                              ? 'http://127.0.0.1:11434/v1'
+                              : 'https://api.openai.com/v1'
+                          }
+                          value={aiSettings.baseUrl}
+                          onChange={(e) => setAiSettings({ ...aiSettings, baseUrl: e.target.value })}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="st-btn st-btn-sm st-btn-primary"
+                    disabled={savingAiCfg}
+                    onClick={() => void handleSaveAiSettings()}
+                  >
+                    <Save size={12} />
+                    <span>{savingAiCfg ? 'Đang lưu...' : 'Lưu kết nối AI'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="st-btn st-btn-sm"
+                    disabled={testingAiCfg}
+                    onClick={() => void handleTestAiSettings()}
+                  >
+                    <Send size={12} />
+                    <span>{testingAiCfg ? 'Đang thử...' : 'Kiểm tra kết nối'}</span>
+                  </button>
+                </div>
+
+                {aiCfgNotice && (
+                  <div style={{ fontSize: 11.5, fontWeight: 600, color: '#0f172a', background: '#f1f5f9', padding: '6px 8px', borderRadius: 6 }}>
+                    {aiCfgNotice}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="st-group">
               <div className="st-group-title">Hồ sơ Thương hiệu (Brand Profile)</div>
               <div style={{ display: 'grid', gap: 8 }}>

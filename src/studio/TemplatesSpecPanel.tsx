@@ -1,8 +1,19 @@
 import { useRef, useState, type ChangeEvent } from 'react';
-import { Eye, RotateCcw, Upload } from 'lucide-react';
+import { Eye, RotateCcw, Search, Upload } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../data/templates';
 import type { LandingPageSpec, SiteMeta } from '../types/spec';
 import { cloneSpec } from '../utils/storage';
+
+type TemplateGroup = 'all' | 'biz' | 'health-edu' | 'commerce-event' | 'fb' | 'personal';
+
+const TEMPLATE_GROUPS: { key: TemplateGroup; label: string; ids?: string[] }[] = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'biz', label: 'DN & BĐS', ids: ['business', 'real-estate', 'interior-arch', 'service-business'] },
+  { key: 'health-edu', label: 'Y tế & GD', ids: ['clinic-spa', 'education-course'] },
+  { key: 'commerce-event', label: 'Bán hàng & SK', ids: ['ecommerce-fashion', 'product-flagship', 'event-conference'] },
+  { key: 'fb', label: 'F&B + QR', ids: ['restaurant', 'coffee-shop', 'milk-tea', 'bakery'] },
+  { key: 'personal', label: 'Cá nhân & Tech', ids: ['personal-portfolio', 'creator-store', 'speckit-tech'] },
+];
 
 interface TemplatesSpecPanelProps {
   currentTemplateId: string;
@@ -26,6 +37,20 @@ export function TemplatesSpecPanel({
 }: TemplatesSpecPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [preserveBrand, setPreserveBrand] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeGroup, setActiveGroup] = useState<TemplateGroup>('all');
+
+  const activeGroupIds = TEMPLATE_GROUPS.find((g) => g.key === activeGroup)?.ids;
+  const filteredTemplates = STARTER_TEMPLATES.filter((tpl) => {
+    if (activeGroupIds && !activeGroupIds.includes(tpl.id)) return false;
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      tpl.name.toLowerCase().includes(q) ||
+      tpl.tag.toLowerCase().includes(q) ||
+      tpl.description.toLowerCase().includes(q)
+    );
+  });
 
   const handleImportJson = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -48,7 +73,36 @@ export function TemplatesSpecPanel({
   return (
     <div>
       <div className="st-group">
-        <div className="st-group-title">Thư viện Template theo ngành ({STARTER_TEMPLATES.length})</div>
+        <div className="st-group-title">
+          Kho {STARTER_TEMPLATES.length} Mẫu Website Theo Ngành ({filteredTemplates.length})
+        </div>
+        <div style={{ position: 'relative', marginBottom: 8 }}>
+          <Search
+            size={13}
+            style={{ position: 'absolute', left: 10, top: 10, color: '#94a3b8' }}
+          />
+          <input
+            type="text"
+            className="st-input"
+            style={{ paddingLeft: 30, fontSize: 12 }}
+            placeholder="Tìm loại web (bất động sản, nha khoa, café...)"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 10 }}>
+          {TEMPLATE_GROUPS.map((g) => (
+            <button
+              key={g.key}
+              type="button"
+              className={`st-btn st-btn-sm ${activeGroup === g.key ? 'st-btn-primary' : ''}`}
+              style={{ padding: '4px 8px', fontSize: 11 }}
+              onClick={() => setActiveGroup(g.key)}
+            >
+              {g.label}
+            </button>
+          ))}
+        </div>
         <label
           style={{
             display: 'flex',
@@ -72,7 +126,7 @@ export function TemplatesSpecPanel({
         </label>
 
         <div className="st-preset-grid">
-          {STARTER_TEMPLATES.map((tpl) => {
+          {filteredTemplates.map((tpl) => {
             const isActive = currentTemplateId === tpl.id;
             return (
               <div

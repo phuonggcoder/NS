@@ -1,5 +1,5 @@
 import { queryAnalytics } from './server-analytics.mjs';
-import { sanitizeSlug, storeGet, storeSet } from './server-store.mjs';
+import { sanitizeSlug, storeGet, storeSet, withKeyLock } from './server-store.mjs';
 
 const MAX_LEARNED_RULES = 20;
 const MAX_OPT_LOG = 50;
@@ -111,43 +111,49 @@ export async function saveProjectAiMemory(projectId, payload, rootDir = process.
 
 export async function appendLearnedRule(projectId, rawRule, rootDir = process.cwd()) {
   const rule = clampRuleWords(rawRule, 20);
-  const current = await getProjectAiMemory(projectId, rootDir);
-  if (!rule) return { added: false, rule: '', memory: current };
+  const lockKey = `${rootDir}:${getAiMemoryKey(projectId)}`;
+  return withKeyLock(lockKey, async () => {
+    const current = await getProjectAiMemory(projectId, rootDir);
+    if (!rule) return { added: false, rule: '', memory: current };
 
-  const lower = rule.toLowerCase();
-  const filtered = current.learnedRules.filter((r) => r.toLowerCase() !== lower);
-  const nextRules = [rule, ...filtered].slice(0, MAX_LEARNED_RULES);
-  const saved = await saveProjectAiMemory(
-    projectId,
-    {
-      ...current,
-      learnedRules: nextRules,
-    },
-    rootDir
-  );
-  return { added: true, rule, memory: saved };
+    const lower = rule.toLowerCase();
+    const filtered = current.learnedRules.filter((r) => r.toLowerCase() !== lower);
+    const nextRules = [rule, ...filtered].slice(0, MAX_LEARNED_RULES);
+    const saved = await saveProjectAiMemory(
+      projectId,
+      {
+        ...current,
+        learnedRules: nextRules,
+      },
+      rootDir
+    );
+    return { added: true, rule, memory: saved };
+  });
 }
 
 export async function appendOptimizationLog(projectId, entry, rootDir = process.cwd()) {
-  const current = await getProjectAiMemory(projectId, rootDir);
-  const nextEntry = {
-    date: new Date().toISOString(),
-    topic: String(entry?.topic || 'AI Optimization').slice(0, 120),
-    status:
-      entry?.status === 'accepted' || entry?.status === 'edited' || entry?.status === 'rejected'
-        ? entry.status
-        : 'accepted',
-    note: String(entry?.note || '').slice(0, 240),
-  };
-  const nextLog = [nextEntry, ...current.optimizationLog].slice(0, MAX_OPT_LOG);
-  return saveProjectAiMemory(
-    projectId,
-    {
-      ...current,
-      optimizationLog: nextLog,
-    },
-    rootDir
-  );
+  const lockKey = `${rootDir}:${getAiMemoryKey(projectId)}`;
+  return withKeyLock(lockKey, async () => {
+    const current = await getProjectAiMemory(projectId, rootDir);
+    const nextEntry = {
+      date: new Date().toISOString(),
+      topic: String(entry?.topic || 'AI Optimization').slice(0, 120),
+      status:
+        entry?.status === 'accepted' || entry?.status === 'edited' || entry?.status === 'rejected'
+          ? entry.status
+          : 'accepted',
+      note: String(entry?.note || '').slice(0, 240),
+    };
+    const nextLog = [nextEntry, ...current.optimizationLog].slice(0, MAX_OPT_LOG);
+    return saveProjectAiMemory(
+      projectId,
+      {
+        ...current,
+        optimizationLog: nextLog,
+      },
+      rootDir
+    );
+  });
 }
 
 function summarizeSpecAndAudit(spec) {

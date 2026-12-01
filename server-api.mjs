@@ -1,4 +1,12 @@
-import { extractLearnedRuleFromFeedback, generateAiContent, getAiConfigFromEnv } from './server-ai.mjs';
+import {
+  extractLearnedRuleFromFeedback,
+  generateAiContent,
+  getAiConfigFromEnv,
+  getPublicAiSettings,
+  resolveAiConfig,
+  saveAiSettings,
+  testAiConnection,
+} from './server-ai.mjs';
 import {
   appendLearnedRule,
   appendOptimizationLog,
@@ -21,6 +29,11 @@ import {
   verifySameOrigin,
 } from './server-auth.mjs';
 import {
+  dispatchNotification,
+  getPublicNotificationSettings,
+  saveNotificationSettings,
+} from './server-notify.mjs';
+import {
   KV_KEYS,
   backupStoreSnapshot,
   getPublicSiteSpec,
@@ -32,6 +45,7 @@ import {
   storeGet,
   storeGetStrict,
   storeSet,
+  withKeyLock,
 } from './server-store.mjs';
 
 const MAX_ADMIN_BODY_BYTES = 15 * 1024 * 1024;
@@ -247,20 +261,22 @@ export async function handlePublishedAssetRequest(req, res, rootDir = process.cw
 async function saveVersionSnapshot({ slug, label, scope, spec, actor }, rootDir) {
   const safeSlug = sanitizeSlug(slug) || 'du-an-mau';
   const key = `versions:${safeSlug}`;
-  const strict = await storeGetStrict(key, rootDir);
-  const existing = strict.found && Array.isArray(strict.value) ? strict.value : [];
-  const entry = {
-    id: `ver-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    slug: safeSlug,
-    createdAt: new Date().toISOString(),
-    actor: String(actor || 'Admin').slice(0, 60),
-    label: String(label || 'Bản lưu tự động').slice(0, 120),
-    scope: scope === 'menu' || scope === 'both' ? scope : 'landing',
-    spec,
-  };
-  const next = [entry, ...existing].slice(0, MAX_VERSIONS_PER_SLUG);
-  await storeSet(key, next, rootDir);
-  return entry;
+  return withKeyLock(`${rootDir}:${key}`, async () => {
+    const strict = await storeGetStrict(key, rootDir);
+    const existing = strict.found && Array.isArray(strict.value) ? strict.value : [];
+    const entry = {
+      id: `ver-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      slug: safeSlug,
+      createdAt: new Date().toISOString(),
+      actor: String(actor || 'Admin').slice(0, 60),
+      label: String(label || 'Bản lưu tự động').slice(0, 120),
+      scope: scope === 'menu' || scope === 'both' ? scope : 'landing',
+      spec,
+    };
+    const next = [entry, ...existing].slice(0, MAX_VERSIONS_PER_SLUG);
+    await storeSet(key, next, rootDir);
+    return entry;
+  });
 }
 
 export async function handleApiRequest(req, res, options = {}) {
@@ -504,7 +520,50 @@ export async function handleApiRequest(req, res, options = {}) {
           activeProjectId: body.activeProjectId,
           updatedAt: new Date().toISOString(),
         };
-        await storeSet('projects', payload, rootDir);
+        await withKeyLock(`${rootDir}:projects`, () => storeSet('projects', payload, rootDir));
+        sendJson(res, 200, {
+          ok: true,
+          storageMode: getStorageMode(),
+          updatedAt: payload.updatedAt,
+        });
+        return true;
+      }
+
+      if (req.method === 'PATCH') {
+        const body = await readJsonBody(req, MAX_ADMIN_BODY_BYTES);
+        const incoming = body?.project;
+        if (!incoming || typeof incoming !== 'object' || typeof incoming.id !== 'string') {
+          sendJson(res, 400, { ok: false, error: 'Thiếu dữ liệu dự án cần cập nhật.' });
+          return true;
+        }
+        const normalizedIncoming = !incoming.reviewToken
+          ? { ...incoming, reviewToken: generateReviewToken() }
+          : incoming;
+
+        const payload = await withKeyLock(`${rootDir}:projects`, async () => {
+          const strict = await storeGetStrict('projects', rootDir);
+          const stored = strict.found && strict.value ? strict.value : {};
+          const existingList = Array.isArray(stored.projects) ? stored.projects : [];
+          const foundIdx = existingList.findIndex((p) => p && p.id === normalizedIncoming.id);
+          const nextList =
+            foundIdx >= 0
+              ? existingList.map((p, idx) => (idx === foundIdx ? normalizedIncoming : p))
+              : [normalizedIncoming, ...existingList];
+
+          const nextPayload = {
+            projects: nextList,
+            activeProjectId:
+              typeof body.activeProjectId === 'string'
+                ? body.activeProjectId
+                : typeof stored.activeProjectId === 'string'
+                  ? stored.activeProjectId
+                  : normalizedIncoming.id,
+            updatedAt: new Date().toISOString(),
+          };
+          await storeSet('projects', nextPayload, rootDir);
+          return nextPayload;
+        });
+
         sendJson(res, 200, {
           ok: true,
           storageMode: getStorageMode(),
@@ -595,38 +654,40 @@ export async function handleApiRequest(req, res, options = {}) {
 
       // Backup current state before restoring
       await backupStoreSnapshot(`pre-restore-${safeSlug}`, rootDir);
-      const strictProj = await storeGetStrict('projects', rootDir);
-      const projectsData = strictProj.found ? strictProj.value : null;
-      if (projectsData && Array.isArray(projectsData.projects)) {
-        const currentProj = projectsData.projects.find((p) => p && p.slug === safeSlug);
-        if (currentProj?.spec) {
-          await saveVersionSnapshot(
+      await withKeyLock(`${rootDir}:projects`, async () => {
+        const strictProj = await storeGetStrict('projects', rootDir);
+        const projectsData = strictProj.found ? strictProj.value : null;
+        if (projectsData && Array.isArray(projectsData.projects)) {
+          const currentProj = projectsData.projects.find((p) => p && p.slug === safeSlug);
+          if (currentProj?.spec) {
+            await saveVersionSnapshot(
+              {
+                slug: safeSlug,
+                label: 'Sao lưu tự động trước khi khôi phục',
+                scope: 'both',
+                spec: currentProj.spec,
+                actor: 'Hệ thống',
+              },
+              rootDir
+            );
+          }
+
+          const updatedProjects = projectsData.projects.map((p) =>
+            p && p.slug === safeSlug
+              ? { ...p, spec: target.spec, updatedAt: new Date().toISOString() }
+              : p
+          );
+          await storeSet(
+            'projects',
             {
-              slug: safeSlug,
-              label: 'Sao lưu tự động trước khi khôi phục',
-              scope: 'both',
-              spec: currentProj.spec,
-              actor: 'Hệ thống',
+              projects: updatedProjects,
+              activeProjectId: projectsData.activeProjectId,
+              updatedAt: new Date().toISOString(),
             },
             rootDir
           );
         }
-
-        const updatedProjects = projectsData.projects.map((p) =>
-          p && p.slug === safeSlug
-            ? { ...p, spec: target.spec, updatedAt: new Date().toISOString() }
-            : p
-        );
-        await storeSet(
-          'projects',
-          {
-            projects: updatedProjects,
-            activeProjectId: projectsData.activeProjectId,
-            updatedAt: new Date().toISOString(),
-          },
-          rootDir
-        );
-      }
+      });
 
       sendJson(res, 200, { ok: true, restored: target });
       return true;
@@ -674,13 +735,39 @@ export async function handleApiRequest(req, res, options = {}) {
     // 7. Server-Side AI Proxy (Admin Only)
     if (pathname === '/api/ai/status' && req.method === 'GET') {
       if (!(await requireAdmin(req, res, rootDir))) return true;
-      const cfg = getAiConfigFromEnv();
+      const cfg = await resolveAiConfig(rootDir);
       sendJson(res, 200, {
         ok: true,
         configured: cfg.configured,
         provider: cfg.provider,
         model: cfg.model,
       });
+      return true;
+    }
+
+    if (pathname === '/api/ai/settings') {
+      if (!(await requireAdmin(req, res, rootDir))) return true;
+      if (req.method === 'GET') {
+        const settings = await getPublicAiSettings(rootDir);
+        sendJson(res, 200, { ok: true, settings });
+        return true;
+      }
+      if (req.method === 'PUT') {
+        const body = await readJsonBody(req, MAX_PUBLIC_BODY_BYTES);
+        const saved = await saveAiSettings(body, rootDir);
+        if (!saved.ok) {
+          sendJson(res, 400, { ok: false, error: saved.error });
+          return true;
+        }
+        sendJson(res, 200, { ok: true, settings: saved.settings });
+        return true;
+      }
+    }
+
+    if (pathname === '/api/ai/test' && req.method === 'POST') {
+      if (!(await requireAdmin(req, res, rootDir))) return true;
+      const result = await testAiConnection(rootDir);
+      sendJson(res, 200, result);
       return true;
     }
 
@@ -754,6 +841,7 @@ export async function handleApiRequest(req, res, options = {}) {
             action,
             note: body?.note || '',
             memory,
+            rootDir,
           });
           if (learnedRule) {
             const updated = await appendLearnedRule(projectId, learnedRule, rootDir);
@@ -793,11 +881,14 @@ export async function handleApiRequest(req, res, options = {}) {
       if (req.method === 'PATCH') {
         if (!(await requireAdmin(req, res, rootDir))) return true;
         const body = await readJsonBody(req, MAX_PUBLIC_BODY_BYTES);
-        const all = (await storeGet('feedback', [], rootDir)) || [];
-        const next = (Array.isArray(all) ? all : []).map((item) =>
-          item.id === body?.id ? { ...item, resolved: Boolean(body.resolved) } : item
-        );
-        await storeSet('feedback', next, rootDir);
+        const next = await withKeyLock(`${rootDir}:feedback`, async () => {
+          const all = (await storeGet('feedback', [], rootDir)) || [];
+          const updated = (Array.isArray(all) ? all : []).map((item) =>
+            item.id === body?.id ? { ...item, resolved: Boolean(body.resolved) } : item
+          );
+          await storeSet('feedback', updated, rootDir);
+          return updated;
+        });
         sendJson(res, 200, { ok: true, items: next });
         return true;
       }
@@ -844,30 +935,39 @@ export async function handleApiRequest(req, res, options = {}) {
           type: feedbackType,
           resolved: false,
         };
-        const strictFb = await storeGetStrict('feedback', rootDir);
-        const current = strictFb.found && Array.isArray(strictFb.value) ? strictFb.value : [];
-        const next = [entry, ...current].slice(0, 300);
-        await storeSet('feedback', next, rootDir);
+        await withKeyLock(`${rootDir}:feedback`, async () => {
+          const strictFb = await storeGetStrict('feedback', rootDir);
+          const current = strictFb.found && Array.isArray(strictFb.value) ? strictFb.value : [];
+          const next = [entry, ...current].slice(0, 300);
+          await storeSet('feedback', next, rootDir);
+        });
 
         let updatedStatus = targetProj?.status;
         if (targetProj && (feedbackType === 'approved' || feedbackType === 'rejected')) {
           updatedStatus = feedbackType;
-          const updatedProjects = projectsData.projects.map((p) =>
-            p && p.slug === safeSlug
-              ? { ...p, status: updatedStatus, updatedAt: new Date().toISOString() }
-              : p
-          );
-          await storeSet(
-            'projects',
-            {
-              projects: updatedProjects,
-              activeProjectId: projectsData.activeProjectId,
-              updatedAt: new Date().toISOString(),
-            },
-            rootDir
-          );
+          await withKeyLock(`${rootDir}:projects`, async () => {
+            const latestStrict = await storeGetStrict('projects', rootDir);
+            const latestData = latestStrict.found ? latestStrict.value : projectsData;
+            if (latestData && Array.isArray(latestData.projects)) {
+              const updatedProjects = latestData.projects.map((p) =>
+                p && p.slug === safeSlug
+                  ? { ...p, status: updatedStatus, updatedAt: new Date().toISOString() }
+                  : p
+              );
+              await storeSet(
+                'projects',
+                {
+                  projects: updatedProjects,
+                  activeProjectId: latestData.activeProjectId,
+                  updatedAt: new Date().toISOString(),
+                },
+                rootDir
+              );
+            }
+          });
         }
 
+        void dispatchNotification('feedback', entry, rootDir).catch(() => {});
         sendJson(res, 200, { ok: true, item: entry, status: updatedStatus });
         return true;
       }
@@ -896,70 +996,151 @@ export async function handleApiRequest(req, res, options = {}) {
 
       if (req.method === 'DELETE') {
         if (!(await requireAdmin(req, res, rootDir))) return true;
-        await storeSet('orders', { orders: [], leads: [] }, rootDir);
+        await withKeyLock(`${rootDir}:orders`, () =>
+          storeSet('orders', { orders: [], leads: [] }, rootDir)
+        );
         sendJson(res, 200, { ok: true });
+        return true;
+      }
+
+      if (req.method === 'PATCH') {
+        if (!(await requireAdmin(req, res, rootDir))) return true;
+        const body = await readJsonBody(req, MAX_PUBLIC_BODY_BYTES);
+        const targetId = String(body?.id || '').trim();
+        if (!targetId) {
+          sendJson(res, 400, { ok: false, error: 'Thiếu mã đơn hàng hoặc liên hệ.' });
+          return true;
+        }
+        const allowedStatuses = new Set(['new', 'processing', 'completed', 'cancelled']);
+        const action = body?.action === 'delete' ? 'delete' : 'status';
+        const nextStatus = allowedStatuses.has(body?.status) ? body.status : null;
+        if (action === 'status' && !nextStatus) {
+          sendJson(res, 400, { ok: false, error: 'Trạng thái đơn hàng không hợp lệ.' });
+          return true;
+        }
+
+        const updatedData = await withKeyLock(`${rootDir}:orders`, async () => {
+          const strictOrd = await storeGetStrict('orders', rootDir);
+          const current = (strictOrd.found && strictOrd.value) || { orders: [], leads: [] };
+          const orders = Array.isArray(current.orders) ? current.orders : [];
+          const leads = Array.isArray(current.leads) ? current.leads : [];
+          const nextOrders =
+            action === 'delete'
+              ? orders.filter((o) => o && o.id !== targetId)
+              : orders.map((o) => (o && o.id === targetId ? { ...o, status: nextStatus } : o));
+          const nextLeads =
+            action === 'delete'
+              ? leads.filter((l) => l && l.id !== targetId)
+              : leads.map((l) => (l && l.id === targetId ? { ...l, status: nextStatus } : l));
+          const nextPayload = { orders: nextOrders, leads: nextLeads };
+          await storeSet('orders', nextPayload, rootDir);
+          return nextPayload;
+        });
+
+        sendJson(res, 200, { ok: true, orders: updatedData.orders, leads: updatedData.leads });
         return true;
       }
 
       if (req.method === 'POST') {
         if (!enforceRateLimit(req, res, 'public-submit', 20, 10 * 60 * 1000)) return true;
         const body = await readJsonBody(req, MAX_PUBLIC_BODY_BYTES);
-        const strictOrd = await storeGetStrict('orders', rootDir);
-        const current = (strictOrd.found && strictOrd.value) || {
-          orders: [],
-          leads: [],
-        };
-        const orders = Array.isArray(current.orders) ? current.orders : [];
-        const leads = Array.isArray(current.leads) ? current.leads : [];
+        let notifyType = 'order';
+        let notifyRecord = null;
 
-        if (body.kind === 'lead') {
-          const lead = {
-            id: typeof body.id === 'string' ? body.id : `lead-${Date.now().toString(36)}`,
-            createdAt: typeof body.createdAt === 'string' ? body.createdAt : new Date().toISOString(),
-            clientSlug: sanitizeSlug(body.clientSlug) || undefined,
-            name: String(body.name || '').slice(0, 120),
-            phone: String(body.phone || '').slice(0, 40),
-            email: String(body.email || '').slice(0, 120),
-            message: String(body.message || '').slice(0, 1500),
+        await withKeyLock(`${rootDir}:orders`, async () => {
+          const strictOrd = await storeGetStrict('orders', rootDir);
+          const current = (strictOrd.found && strictOrd.value) || {
+            orders: [],
+            leads: [],
           };
-          await storeSet(
-            'orders',
-            {
-              orders,
-              leads: [lead, ...leads].slice(0, 300),
-            },
-            rootDir
-          );
-        } else {
-          const order = {
-            id: typeof body.id === 'string' ? body.id : `ord-${Date.now().toString(36)}`,
-            createdAt: typeof body.createdAt === 'string' ? body.createdAt : new Date().toISOString(),
-            clientSlug: sanitizeSlug(body.clientSlug) || undefined,
-            branch: body.branch ? String(body.branch).slice(0, 60) : undefined,
-            table: body.table ? String(body.table).slice(0, 60) : undefined,
-            productId: String(body.productId || ''),
-            productName: String(body.productName || 'Sản phẩm').slice(0, 160),
-            unitPrice: String(body.unitPrice || ''),
-            quantity: Math.max(1, Math.min(999, Number(body.quantity) || 1)),
-            totalDisplay: String(body.totalDisplay || ''),
-            customerName: String(body.customerName || '').slice(0, 120),
-            phone: String(body.phone || '').slice(0, 40),
-            email: String(body.email || '').slice(0, 120),
-            note: String(body.note || '').slice(0, 1000),
-          };
-          await storeSet(
-            'orders',
-            {
-              orders: [order, ...orders].slice(0, 300),
-              leads,
-            },
-            rootDir
-          );
+          const orders = Array.isArray(current.orders) ? current.orders : [];
+          const leads = Array.isArray(current.leads) ? current.leads : [];
+
+          if (body.kind === 'lead') {
+            notifyType = 'lead';
+            const lead = {
+              id: typeof body.id === 'string' ? body.id : `lead-${Date.now().toString(36)}`,
+              createdAt: typeof body.createdAt === 'string' ? body.createdAt : new Date().toISOString(),
+              clientSlug: sanitizeSlug(body.clientSlug) || undefined,
+              status: 'new',
+              name: String(body.name || '').slice(0, 120),
+              phone: String(body.phone || '').slice(0, 40),
+              email: String(body.email || '').slice(0, 120),
+              message: String(body.message || '').slice(0, 1500),
+            };
+            notifyRecord = lead;
+            await storeSet(
+              'orders',
+              {
+                orders,
+                leads: [lead, ...leads].slice(0, 300),
+              },
+              rootDir
+            );
+          } else {
+            notifyType = 'order';
+            const order = {
+              id: typeof body.id === 'string' ? body.id : `ord-${Date.now().toString(36)}`,
+              createdAt: typeof body.createdAt === 'string' ? body.createdAt : new Date().toISOString(),
+              clientSlug: sanitizeSlug(body.clientSlug) || undefined,
+              status: 'new',
+              branch: body.branch ? String(body.branch).slice(0, 60) : undefined,
+              table: body.table ? String(body.table).slice(0, 60) : undefined,
+              productId: String(body.productId || ''),
+              productName: String(body.productName || 'Sản phẩm').slice(0, 160),
+              unitPrice: String(body.unitPrice || ''),
+              quantity: Math.max(1, Math.min(999, Number(body.quantity) || 1)),
+              totalDisplay: String(body.totalDisplay || ''),
+              customerName: String(body.customerName || '').slice(0, 120),
+              phone: String(body.phone || '').slice(0, 40),
+              email: String(body.email || '').slice(0, 120),
+              note: String(body.note || '').slice(0, 1000),
+            };
+            notifyRecord = order;
+            await storeSet(
+              'orders',
+              {
+                orders: [order, ...orders].slice(0, 300),
+                leads,
+              },
+              rootDir
+            );
+          }
+        });
+
+        if (notifyRecord) {
+          void dispatchNotification(notifyType, notifyRecord, rootDir).catch(() => {});
         }
-
-        sendJson(res, 200, { ok: true });
+        sendJson(res, 200, { ok: true, id: notifyRecord?.id });
         return true;
       }
+    }
+
+    // 9.5 Notification Settings (Admin Only)
+    if (pathname === '/api/settings/notifications') {
+      if (!(await requireAdmin(req, res, rootDir))) return true;
+      if (req.method === 'GET') {
+        const settings = await getPublicNotificationSettings(rootDir);
+        sendJson(res, 200, { ok: true, settings });
+        return true;
+      }
+      if (req.method === 'PUT') {
+        const body = await readJsonBody(req, MAX_PUBLIC_BODY_BYTES);
+        const saved = await saveNotificationSettings(body, rootDir);
+        if (!saved.ok) {
+          sendJson(res, 400, { ok: false, error: saved.error });
+          return true;
+        }
+        sendJson(res, 200, { ok: true, settings: saved.settings });
+        return true;
+      }
+    }
+
+    if (pathname === '/api/settings/notifications/test' && req.method === 'POST') {
+      if (!(await requireAdmin(req, res, rootDir))) return true;
+      const result = await dispatchNotification('test', { slug: 'specpage-test' }, rootDir, { force: true });
+      sendJson(res, 200, { ok: result.delivered, ...result });
+      return true;
     }
 
     // 10. Privacy-Friendly Analytics

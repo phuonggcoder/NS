@@ -18,6 +18,7 @@ import {
   MessageCircle,
   Palette,
   Phone,
+  Play,
   Rocket,
   Shield,
   ShoppingBag,
@@ -53,6 +54,7 @@ export const AVAILABLE_ICON_OPTIONS: { value: string; label: string }[] = [
   { value: 'briefcase', label: 'Chuyên nghiệp (Briefcase)' },
   { value: 'book-open', label: 'Tài liệu (Book)' },
   { value: 'message-circle', label: 'Tư vấn (Chat)' },
+  { value: 'play', label: 'Video / Trình chiếu (Play)' },
 ];
 
 export function IconRenderer({ name, size = 20, className }: IconRendererProps) {
@@ -111,6 +113,8 @@ export function IconRenderer({ name, size = 20, className }: IconRendererProps) 
       return <Menu size={size} className={className} />;
     case 'x':
       return <X size={size} className={className} />;
+    case 'play':
+      return <Play size={size} className={className} />;
     default:
       if (/[^\x00-\x7F]/.test(name)) {
         return <span className={className} style={{ fontSize: size, lineHeight: 1 }}>{name}</span>;

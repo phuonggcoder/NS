@@ -1,11 +1,14 @@
 export type SectionType =
   | 'navbar'
   | 'hero'
+  | 'logos'
   | 'stats'
   | 'about'
   | 'products'
   | 'gallery'
   | 'features'
+  | 'process'
+  | 'video'
   | 'pricing'
   | 'testimonials'
   | 'faq'
@@ -16,12 +19,14 @@ export type SectionType =
 export type SectionSurface = 'default' | 'alt' | 'contrast' | 'accent';
 export type SectionPadding = 'compact' | 'normal' | 'spacious';
 export type SectionMaxWidth = 'narrow' | 'standard' | 'wide';
+export type SectionPattern = 'none' | 'dots' | 'grid' | 'mesh';
 
 export interface SectionStyle {
   surface: SectionSurface;
   padding: SectionPadding;
   align?: 'left' | 'center';
   maxWidth?: SectionMaxWidth;
+  backgroundPattern?: SectionPattern;
   customBg?: string;
   customText?: string;
 }
@@ -254,14 +259,68 @@ export interface FooterSection extends BaseSection {
   columns: FooterColumn[];
 }
 
+export interface LogoPartnerItem {
+  id: string;
+  name: string;
+  badge?: string;
+  imageUrl?: string;
+  href?: string;
+}
+
+export interface LogosSection extends BaseSection {
+  type: 'logos';
+  variant: 'strip' | 'cards';
+  badge: string;
+  title: string;
+  subtitle: string;
+  items: LogoPartnerItem[];
+}
+
+export interface ProcessStepItem {
+  id: string;
+  stepNumber: string;
+  title: string;
+  description: string;
+  duration?: string;
+  icon?: string;
+}
+
+export interface ProcessSection extends BaseSection {
+  type: 'process';
+  variant: 'steps-grid' | 'timeline';
+  badge: string;
+  title: string;
+  subtitle: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+  items: ProcessStepItem[];
+}
+
+export interface VideoSection extends BaseSection {
+  type: 'video';
+  variant: 'cinema' | 'split';
+  badge: string;
+  title: string;
+  subtitle: string;
+  videoUrl: string;
+  posterUrl: string;
+  caption?: string;
+  highlights: string[];
+  primaryCtaLabel?: string;
+  primaryCtaHref?: string;
+}
+
 export type LandingSection =
   | NavbarSection
   | HeroSection
+  | LogosSection
   | StatsSection
   | AboutSection
   | ProductsSection
   | GallerySection
   | FeaturesSection
+  | ProcessSection
+  | VideoSection
   | PricingSection
   | TestimonialsSection
   | FaqSection
@@ -423,10 +482,13 @@ export interface LandingPageSpec {
   digitalMenu?: DigitalMenuConfig;
 }
 
+export type OrderStatus = 'new' | 'processing' | 'completed' | 'cancelled';
+
 export interface CustomerOrder {
   id: string;
   createdAt: string;
   clientSlug?: string;
+  status?: OrderStatus;
   branch?: string;
   table?: string;
   productId: string;
@@ -444,6 +506,7 @@ export interface ContactLead {
   id: string;
   createdAt: string;
   clientSlug?: string;
+  status?: OrderStatus;
   name: string;
   phone: string;
   email: string;
@@ -463,6 +526,8 @@ export interface ClientFeedbackItem {
   resolved: boolean;
 }
 
+export type ProjectPaymentStatus = 'unpaid' | 'deposit' | 'paid';
+
 export interface ClientProject {
   id: string;
   slug: string;
@@ -473,6 +538,15 @@ export interface ClientProject {
   updatedAt: string;
   publishedUrl?: string;
   reviewToken?: string;
+  websiteType?: string;
+  clientPhone?: string;
+  clientEmail?: string;
+  targetDomain?: string;
+  packagePrice?: string;
+  depositPaid?: string;
+  paymentStatus?: ProjectPaymentStatus;
+  deadline?: string;
+  clientBrief?: string;
   spec: LandingPageSpec;
 }
 

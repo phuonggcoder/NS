@@ -204,6 +204,30 @@ function collectTextFields(
         { label: 'Mô tả Footer', get: () => section.brandDescription, set: (s, v) => { if (s.type === 'footer') s.brandDescription = v; } }
       );
       break;
+    case 'logos':
+      fields.push(
+        { label: 'Tiêu đề Đối tác', get: () => section.title, set: (s, v) => { if (s.type === 'logos') s.title = v; } },
+        { label: 'Mô tả Đối tác', get: () => section.subtitle, set: (s, v) => { if (s.type === 'logos') s.subtitle = v; } }
+      );
+      break;
+    case 'process':
+      fields.push(
+        { label: 'Tiêu đề Quy trình', get: () => section.title, set: (s, v) => { if (s.type === 'process') s.title = v; } },
+        { label: 'Mô tả Quy trình', get: () => section.subtitle, set: (s, v) => { if (s.type === 'process') s.subtitle = v; } }
+      );
+      section.items.forEach((step, idx) => {
+        fields.push(
+          { label: `Bước #${idx + 1}`, get: () => step.title, set: (s, v) => { if (s.type === 'process' && s.items[idx]) s.items[idx].title = v; } },
+          { label: `Mô tả bước #${idx + 1}`, get: () => step.description, set: (s, v) => { if (s.type === 'process' && s.items[idx]) s.items[idx].description = v; } }
+        );
+      });
+      break;
+    case 'video':
+      fields.push(
+        { label: 'Tiêu đề Video', get: () => section.title, set: (s, v) => { if (s.type === 'video') s.title = v; } },
+        { label: 'Mô tả Video', get: () => section.subtitle, set: (s, v) => { if (s.type === 'video') s.subtitle = v; } }
+      );
+      break;
   }
 
   return fields;
